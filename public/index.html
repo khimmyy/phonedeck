@@ -132,6 +132,27 @@
     .claude-card .sub { margin-bottom: 10px; }
     .claude-card .cta { padding: 10px; }
   }
+  /* Reminders */
+  .remform { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 8px; }
+  .remform input[type=text], .remform input[type=time] { padding: 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); font-size: 16px; min-width: 0; color-scheme: dark; }
+  .remform input[type=text] { grid-column: 1 / -1; }
+  .remopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .remopts label { color: var(--dim); display: flex; align-items: center; gap: 6px; margin-right: auto; }
+  .remopts input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--rx); }
+  .rem { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .rem:last-child { border-bottom: 0; }
+  .rem .when { color: var(--rx); font-weight: 600; white-space: nowrap; min-width: 4.5em; }
+  .rem .what { flex: 1; min-width: 0; word-break: break-word; }
+  .rem .what small { color: var(--dim); display: block; }
+  #remMsg { color: var(--warn); font-size: 13px; min-height: 0; }
+  .claude-overlay.rem-ring { z-index: 999; background: rgba(2, 6, 14, .9); animation: flashBlue 1.2s ease-in-out infinite; }
+  .rem-ring .claude-card { background: #101d33; border-color: var(--rx); box-shadow: 0 0 40px rgba(96,165,250,.45); }
+  .rem-ring .claude-card strong { color: var(--rx); }
+  .rem-ring .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .rem-ring .ghost { font-size: 17px; padding: 14px; color: var(--text); }
+  @keyframes flashBlue { 50% { background: rgba(14, 34, 70, .94); } }
+  @media (prefers-reduced-motion: reduce) { .claude-overlay.rem-ring { animation: none; } }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -176,6 +197,19 @@
     </div>
   </div>
 
+  <div id="remAlert" class="claude-overlay rem-ring" hidden role="alertdialog" aria-labelledby="remTitle">
+    <div class="claude-card">
+      <div class="ico">⏰</div>
+      <strong id="remTitle">Reminder</strong>
+      <div class="msg2" id="remText"></div>
+      <div class="sub" id="remSub"></div>
+      <div class="btns">
+        <button class="ghost" id="remSnooze">Snooze 10 min</button>
+        <button class="cta" id="remDismiss">Hide</button>
+      </div>
+    </div>
+  </div>
+
   <main class="grid">
     <section class="tile wide" id="devTile" hidden>
       <h2>Devices</h2>
@@ -214,6 +248,23 @@
     <section class="tile procs">
       <h2>Busiest apps</h2>
       <div id="procs"><div class="empty">Measuring…</div></div>
+    </section>
+
+    <section class="tile">
+      <h2>Reminders</h2>
+      <form class="remform" id="remForm" autocomplete="off">
+        <input type="text" id="remWhat" maxlength="120" placeholder="Remind me to…" enterkeyhint="done">
+        <input type="time" id="remTime" aria-label="Time" style="grid-column: 1">
+        <button class="small ok" type="submit">Add</button>
+      </form>
+      <div class="remopts">
+        <label><input type="checkbox" id="remDaily"> Every day</label>
+        <button class="small" data-in="5">+5m</button>
+        <button class="small" data-in="15">+15m</button>
+        <button class="small" data-in="60">+1h</button>
+      </div>
+      <div id="remMsg"></div>
+      <div id="remList"><div class="empty">No reminders yet.</div></div>
     </section>
 
     <section class="tile wide">
@@ -349,6 +400,8 @@ function render(s) {
   }
 
   renderClaude(s.claude);
+  renderReminders(s.reminders || []);
+  renderRinging(s.ringing || []);
   $('battery').textContent = s.battery ? `${s.battery.ac ? '⚡' : '🔋'} ${s.battery.pct}%` : '';
 }
 
@@ -432,6 +485,104 @@ $('claudeDismiss').addEventListener('click', () => {
   stopReminder();
   $('claudeAlert').hidden = true;
   fetch('/api/claude/dismiss', { method: 'POST', headers: { 'X-Token': token } }).catch(() => {});
+});
+
+// ---------- reminders ----------
+// The PC keeps the list and decides when one is due; every connected screen then shows it
+// full screen, buzzing and beeping every 20 s (for up to 15 min) until Hide or Snooze.
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Token': token },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+const fmtClock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function fmtWhen(ms) {
+  const d = new Date(ms), today = new Date();
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(today).setHours(0, 0, 0, 0)) / 86400000);
+  if (days === 0) return fmtClock(d);
+  if (days === 1) return 'Tmrw ' + fmtClock(d);
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + fmtClock(d);
+}
+let remKey = '';
+function renderReminders(list) {
+  const key = JSON.stringify(list) + new Date().toDateString();
+  if (key === remKey) return; // only redraw when something changed, so taps aren't lost
+  remKey = key;
+  $('remList').innerHTML = list.length ? list.map((r) => `
+    <div class="rem">
+      <span class="when num">${esc(fmtWhen(r.due))}</span>
+      <span class="what">${esc(r.text)}${r.repeat === 'daily' ? '<small>Every day</small>' : ''}</span>
+      <button class="small bad" data-rem-del="${esc(r.id)}" aria-label="Delete reminder">✕</button>
+    </div>`).join('') : '<div class="empty">No reminders yet.</div>';
+}
+function setRemTime(d) {
+  $('remTime').value = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+document.querySelectorAll('[data-in]').forEach((b) => b.addEventListener('click', () => {
+  setRemTime(new Date(Date.now() + Number(b.dataset.in) * 60000));
+  $('remDaily').checked = false;
+}));
+$('remForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('remMsg').textContent = '';
+  const text = $('remWhat').value.trim();
+  const [h, m] = ($('remTime').value || '').split(':').map(Number);
+  if (!text) { $('remMsg').textContent = 'Write what to remind you about.'; return; }
+  if (!Number.isFinite(h) || !Number.isFinite(m)) { $('remMsg').textContent = 'Pick a time.'; return; }
+  const due = new Date(); due.setHours(h, m, 0, 0);
+  if (due <= new Date()) due.setDate(due.getDate() + 1); // a time that has passed today means tomorrow
+  try {
+    await post('/api/reminders', { text, due: due.getTime(), repeat: $('remDaily').checked ? 'daily' : '' });
+    $('remWhat').value = ''; $('remTime').value = ''; $('remDaily').checked = false;
+    $('remWhat').blur();
+  } catch (err) { $('remMsg').textContent = 'Could not add it: ' + err.message; }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-rem-del]');
+  if (!b) return;
+  try { await post('/api/reminders/remove', { id: b.dataset.remDel }); } catch (err) { alert(err.message); }
+});
+
+const ringSeen = new Set(), ringHidden = new Set();
+let ringShown = [], ringTimer = null;
+function stopRing() { clearInterval(ringTimer); ringTimer = null; }
+function renderRinging(list) {
+  const show = list.filter((r) => !ringHidden.has(r.id));
+  ringShown = show;
+  const box = $('remAlert');
+  if (!show.length) { box.hidden = true; stopRing(); return; }
+  $('remText').style.whiteSpace = 'pre-line';
+  $('remText').textContent = show.map((r) => r.text).join('\n');
+  const last = show[show.length - 1];
+  const late = Date.now() - last.due > 2 * 60000;
+  $('remSub').textContent = (late ? 'Was due ' + fmtWhen(last.due) + ' (PhoneDeck was off)' : 'Due ' + fmtClock(new Date(last.due)))
+    + (show.length > 1 ? ` · ${show.length} reminders` : '');
+  box.hidden = false;
+  if (show.some((r) => !ringSeen.has(r.id))) { // something new: ring now, then every 20 s for up to 15 min
+    show.forEach((r) => ringSeen.add(r.id));
+    alertNow();
+    stopRing();
+    const started = Date.now();
+    ringTimer = setInterval(() => (Date.now() - started > 15 * 60000 ? stopRing() : alertNow()), 20000);
+  }
+}
+function hideRinging() {
+  const ids = ringShown.map((r) => r.id);
+  ids.forEach((id) => ringHidden.add(id));
+  stopRing();
+  $('remAlert').hidden = true;
+  post('/api/reminders/dismiss', { ids }).catch(() => {});
+  return ringShown;
+}
+$('remDismiss').addEventListener('click', hideRinging);
+$('remSnooze').addEventListener('click', () => {
+  const due = Date.now() + 10 * 60000;
+  for (const r of hideRinging()) post('/api/reminders', { text: r.text, due }).catch((err) => alert('Snooze failed: ' + err.message));
 });
 
 // ---------- clock ----------

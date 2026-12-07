@@ -52,6 +52,8 @@ const state = {
   battery: null,
   procs: [],
   claude: null, // { message, project, at, answered? } from a permission prompt until someone taps Hide
+  reminders: [], // upcoming: { id, text, due, repeat }
+  ringing: [], // reminders that are due, until someone taps Hide: { id, text, due }
 };
 
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -165,6 +167,44 @@ const saveConfig = () => {
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const randHex = (bytes) => crypto.randomBytes(bytes).toString('hex');
 const lastSeen = new Map(); // device id -> ms
+
+// ---------- reminders ----------
+// Kept in reminders.json next to config.json. The server decides when one is due, so it rings
+// on every connected screen even if the phone's browser was asleep when it was set.
+
+const REMINDERS_PATH = path.join(ROOT, 'reminders.json');
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_REMINDERS = 50;
+let reminders = [];
+try {
+  reminders = JSON.parse(fs.readFileSync(REMINDERS_PATH, 'utf8'))
+    .filter((r) => r && typeof r.id === 'string' && typeof r.text === 'string' && Number.isFinite(r.due))
+    .map(({ id, text, due, repeat }) => ({ id, text, due, repeat: repeat === 'daily' ? 'daily' : '' }));
+} catch { /* none yet */ }
+function saveReminders() {
+  fs.writeFile(REMINDERS_PATH, JSON.stringify(reminders, null, 2) + '\n', (err) => {
+    if (err) console.log('  Could not save reminders: ' + err.message);
+  });
+  state.reminders = [...reminders].sort((a, b) => a.due - b.due);
+}
+state.reminders = [...reminders].sort((a, b) => a.due - b.due);
+
+function checkReminders() {
+  const now = Date.now();
+  let changed = false;
+  for (const r of reminders) {
+    if (r.due > now) continue;
+    // A reminder missed while PhoneDeck was off still rings once when it starts.
+    state.ringing.push({ id: randHex(6), text: r.text, due: r.due });
+    console.log(`  Reminder: ${r.text}`);
+    if (r.repeat === 'daily') { while (r.due <= now) r.due += DAY; } else r.done = true;
+    changed = true;
+  }
+  if (!changed) return;
+  reminders = reminders.filter((r) => !r.done);
+  state.ringing = state.ringing.slice(-10);
+  saveReminders();
+}
 
 const pending = new Map(); // id -> { id, name, ip, code, hash, created, status }
 const PENDING_TTL = 3 * 60 * 1000;
@@ -347,6 +387,38 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, { ok: true });
   }
 
+  // --- reminders: any approved device ---
+  if (req.method === 'POST' && url.pathname.startsWith('/api/reminders')) {
+    return readJson(req, (b) => {
+      if (url.pathname === '/api/reminders') {
+        const text = String(b.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
+        const due = Number(b.due);
+        const now = Date.now();
+        if (!text) return sendJson(res, 400, { error: 'write what to remind you about' });
+        if (!Number.isFinite(due) || due < now - 60000 || due > now + 366 * DAY) return sendJson(res, 400, { error: 'pick a time in the next year' });
+        if (reminders.length >= MAX_REMINDERS) return sendJson(res, 400, { error: `at most ${MAX_REMINDERS} reminders` });
+        reminders.push({ id: randHex(6), text, due: Math.round(due), repeat: b.repeat === 'daily' ? 'daily' : '' });
+        saveReminders();
+        checkReminders();
+        return sendJson(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/reminders/remove') {
+        const before = reminders.length;
+        reminders = reminders.filter((r) => r.id !== String(b.id || ''));
+        if (reminders.length === before) return sendJson(res, 404, { error: 'no such reminder' });
+        saveReminders();
+        return sendJson(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/reminders/dismiss') {
+        // Hide only the ones that screen showed, so one that rang a moment later is not lost.
+        const ids = new Set(Array.isArray(b.ids) ? b.ids.map(String) : []);
+        state.ringing = state.ringing.filter((r) => !ids.has(r.id));
+        return sendJson(res, 200, { ok: true });
+      }
+      sendJson(res, 404, { error: 'not found' });
+    });
+  }
+
   // --- managing devices: this PC only ---
   if (url.pathname.startsWith('/api/devices')) {
     if (!admin) return sendJson(res, 403, { error: 'only from this PC' });
@@ -423,6 +495,7 @@ startControlWorker();
 
 setInterval(() => {
   sampleCpu();
+  checkReminders();
   const msg = `data: ${JSON.stringify(state)}\n\n`;
   for (const c of clients.keys()) c.write(msg);
 }, 1000);

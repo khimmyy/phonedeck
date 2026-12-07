@@ -1,5 +1,6 @@
-# Private to this PC: admin key and approved phones
+# Private to this PC: admin key, approved phones, reminders
 config.json
+reminders.json
 
 # Logs and editor clutter
 *.log

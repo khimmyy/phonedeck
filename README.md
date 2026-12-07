@@ -58,6 +58,12 @@ How it works: hooks in your Claude Code user settings (`~/.claude/settings.json`
 
 To turn the alerts off, delete the hook entries that run `claude-alert.js` from `~/.claude/settings.json`. The settings from before they were added are saved as `~/.claude/settings.json.bak-phonedeck`. If you move the PhoneDeck folder, the paths in those entries must be updated.
 
+## Reminders
+
+In the **Reminders** tile, write what to remember, pick a time (or tap +5m, +15m or +1h), and tap **Add**. A time that has already passed today means tomorrow. Tick **Every day** for a daily one. ✕ deletes it.
+
+When one is due, every open panel shows a full-screen blue **Reminder** card. The phone buzzes and beeps every 20 seconds for up to 15 minutes, until you tap **Hide** or **Snooze 10 min**. The PC keeps the list in `reminders.json`, so reminders ring even if the phone's browser was asleep when you set them. A reminder that came due while PhoneDeck was off rings once when it starts again. PhoneDeck has to be running for them to ring.
+
 ## Settings (`config.json`, created on first run)
 
 | Setting | Default | Meaning |
@@ -81,3 +87,4 @@ Press Win+R, type `shell:startup`, and put a shortcut to `start-usb.cmd` (or `st
 - `workers/stats.ps1`: reads network, battery and busiest apps
 - `workers/control.ps1`: presses the media keys
 - `hooks/claude-alert.js`: the Claude Code hook that reports permission prompts
+- `reminders.json`: your reminders (created when you add one; not in git)
