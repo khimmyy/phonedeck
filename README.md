@@ -58,6 +58,19 @@ How it works: hooks in your Claude Code user settings (`~/.claude/settings.json`
 
 To turn the alerts off, delete the hook entries that run `claude-alert.js` from `~/.claude/settings.json`. The settings from before they were added are saved as `~/.claude/settings.json.bak-phonedeck`. If you move the PhoneDeck folder, the paths in those entries must be updated.
 
+## Claude Code status
+
+The **Claude Code** tile lists your recent sessions by project folder:
+- **Working** (pulsing): shows how long it has run and the last tool used. After 10 minutes with no activity it says how long it has been quiet.
+- **Needs you:** waiting for a permission answer.
+- **Done:** shows how long the task took.
+
+When a task that ran for at least a minute finishes, the phone gives one short beep and buzz. The tile uses the same hooks as the alerts. Only the folder's name and the tool's name (such as Edit or Bash) reach PhoneDeck, never your prompts or commands. Finished sessions drop off after 2 hours. The tile starts empty after PhoneDeck restarts and fills in as Claude works.
+
+## Focus timer
+
+Pick **25 / 5**, **50 / 10** or **15 / 3** (focus / break minutes) and tap **Start focus**. When the focus time ends, a purple card rings and the break starts by itself. When the break ends, the card rings again until you tap **Start focus** or **Done for now**. The cards buzz and beep every 20 seconds for up to 10 minutes. The tile also has **Pause**, **Skip** and **Stop**, and counts the rounds done today. The PC runs the timer, so every screen shows the same countdown. A restart of PhoneDeck resets it.
+
 ## Reminders
 
 In the **Reminders** tile, write what to remember, pick a time (or tap +5m, +15m or +1h), and tap **Add**. A time that has already passed today means tomorrow. Tick **Every day** for a daily one. ✕ deletes it.

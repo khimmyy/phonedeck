@@ -54,6 +54,9 @@ const state = {
   claude: null, // { message, project, at, answered? } from a permission prompt until someone taps Hide
   reminders: [], // upcoming: { id, text, due, repeat }
   ringing: [], // reminders that are due, until someone taps Hide: { id, text, due }
+  sessions: [], // Claude Code sessions: { id, project, status, started, finished?, tool, updated }
+  focus: { phase: 'idle', focusMin: 25, breakMin: 5, done: 0, day: '' }, // focus timer, see below
+  now: 0, // this PC's clock, so screens can count down even if their clock is off
 };
 
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -204,6 +207,101 @@ function checkReminders() {
   reminders = reminders.filter((r) => !r.done);
   state.ringing = state.ringing.slice(-10);
   saveReminders();
+}
+
+// ---------- Claude Code sessions ----------
+// The same hooks that raise the permission alert also say when you send a prompt, when a tool
+// runs and when Claude stops. That is enough to show each session as working, waiting or done.
+// Only the project folder's name and the tool's name arrive here, never prompts or commands.
+
+const MAX_SESSIONS = 6;
+function trackSession(b) {
+  const id = String(b.session || '').slice(0, 100);
+  if (!id) return;
+  const now = Date.now();
+  let s = state.sessions.find((x) => x.id === id);
+  if (!s) {
+    if (b.hook === 'Stop') return; // nothing to show for a session we never saw working
+    s = { id, project: '', status: 'working', started: now, tool: '', updated: now };
+    state.sessions.unshift(s);
+    state.sessions.length = Math.min(state.sessions.length, MAX_SESSIONS);
+  }
+  if (b.project) s.project = String(b.project).slice(0, 80);
+  s.updated = now;
+  if (b.event === 'notify') { s.status = 'waiting'; return; }
+  switch (b.hook) {
+    case 'UserPromptSubmit':
+      Object.assign(s, { status: 'working', started: now, finished: undefined, tool: '' });
+      break;
+    case 'Stop':
+      if (s.status !== 'done') Object.assign(s, { status: 'done', finished: now });
+      break;
+    case 'PostToolUse': case 'PostToolUseFailure': case 'PermissionDenied':
+      if (s.status === 'done') Object.assign(s, { started: now, finished: undefined }); // working again without a new prompt
+      s.status = 'working';
+      if (b.tool) s.tool = String(b.tool).slice(0, 60);
+      break;
+    default:
+  }
+}
+function pruneSessions() {
+  const now = Date.now();
+  state.sessions = state.sessions.filter((s) => now - s.updated < (s.status === 'done' ? 2 : 6) * 60 * 60 * 1000);
+}
+
+// ---------- focus timer ----------
+// Runs on the PC so every screen shows the same countdown and it rings even if the phone's
+// browser was asleep. Focus ends -> the break starts by itself and the screens ring.
+// Break ends -> the timer waits ('ready') and the screens ring until someone starts the next round.
+// alert: { id, kind: 'break' | 'ready' } until someone taps a button on the ring card.
+
+function today() { return new Date().toDateString(); }
+function focusPhaseEnd(silent) {
+  const f = state.focus, now = Date.now();
+  if (f.day !== today()) { f.day = today(); f.done = 0; }
+  if (f.phase === 'focus') {
+    f.done++;
+    Object.assign(f, { phase: 'break', endsAt: now + f.breakMin * 60000, total: f.breakMin * 60000, left: undefined });
+    if (!silent) f.alert = { id: randHex(6), kind: 'break' };
+    console.log(`  Focus round done (${f.done} today). Break for ${f.breakMin} min.`);
+  } else if (f.phase === 'break') {
+    Object.assign(f, { phase: 'ready', endsAt: undefined, total: undefined, left: undefined });
+    if (!silent) f.alert = { id: randHex(6), kind: 'ready' };
+  }
+}
+function checkFocus() {
+  const f = state.focus;
+  if ((f.phase === 'focus' || f.phase === 'break') && f.left === undefined && Date.now() >= f.endsAt) focusPhaseEnd(false);
+}
+function focusAction(b) {
+  const f = state.focus, now = Date.now();
+  const mins = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return n >= lo && n <= hi ? n : dflt; };
+  switch (b.action) {
+    case 'start':
+      f.focusMin = mins(b.focus, 1, 180, f.focusMin);
+      f.breakMin = mins(b.brk, 1, 60, f.breakMin);
+      Object.assign(f, { phase: 'focus', endsAt: now + f.focusMin * 60000, total: f.focusMin * 60000, left: undefined, alert: null });
+      break;
+    case 'pause':
+      if ((f.phase === 'focus' || f.phase === 'break') && f.left === undefined) f.left = Math.max(0, f.endsAt - now);
+      break;
+    case 'resume':
+      if (f.left !== undefined) { f.endsAt = now + f.left; f.left = undefined; }
+      break;
+    case 'skip': // end this phase now, without ringing
+      if (f.phase === 'focus' || f.phase === 'break') focusPhaseEnd(true);
+      f.alert = null;
+      break;
+    case 'stop':
+      Object.assign(f, { phase: 'idle', endsAt: undefined, total: undefined, left: undefined, alert: null });
+      break;
+    case 'ack': // someone tapped the ring card
+      if (f.alert && f.alert.id === String(b.id || '')) f.alert = null;
+      break;
+    default:
+      return false;
+  }
+  return true;
 }
 
 const pending = new Map(); // id -> { id, name, ip, code, hash, created, status }
@@ -363,6 +461,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/claude') {
     if (!admin) return sendJson(res, 403, { error: 'only from this PC' });
     return readJson(req, (b) => {
+      trackSession(b);
       if (b.event === 'notify') {
         state.claude = {
           message: String(b.message || 'Claude needs your permission').slice(0, 200),
@@ -385,6 +484,14 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/claude/dismiss') {
     state.claude = null; // any connected screen may hide the alert
     return sendJson(res, 200, { ok: true });
+  }
+
+  // --- focus timer: any approved device ---
+  if (req.method === 'POST' && url.pathname === '/api/focus') {
+    return readJson(req, (b) => {
+      if (!focusAction(b)) return sendJson(res, 400, { error: 'unknown action' });
+      sendJson(res, 200, { ok: true, focus: state.focus });
+    });
   }
 
   // --- reminders: any approved device ---
@@ -496,6 +603,9 @@ startControlWorker();
 setInterval(() => {
   sampleCpu();
   checkReminders();
+  checkFocus();
+  pruneSessions();
+  state.now = Date.now();
   const msg = `data: ${JSON.stringify(state)}\n\n`;
   for (const c of clients.keys()) c.write(msg);
 }, 1000);

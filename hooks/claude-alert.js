@@ -1,6 +1,6 @@
 'use strict';
 // Claude Code hook: tells PhoneDeck that Claude is waiting for a permission answer,
-// or that it no longer is. It only reports; it never answers a prompt or prints anything,
+// or that it no longer is, plus which hook ran and the tool's name for the status tile. It only reports; it never answers a prompt or prints anything,
 // and it always exits 0 so it can never get in Claude Code's way.
 //
 //   node claude-alert.js notify   (Notification hook, matcher "permission_prompt")
@@ -34,6 +34,8 @@ function send() {
     message: h.message || '',
     project: h.cwd ? path.basename(h.cwd) : '',
     session: h.session_id || '',
+    hook: h.hook_event_name || '', // which hook ran, for the session status tile
+    tool: h.tool_name || '', // only the tool's name (Bash, Edit...), never what it was asked to do
   });
   const req = http.request({
     host: '127.0.0.1', port: Number(process.env.PHONEDECK_PORT) || cfg.port || 8765, path: '/api/claude', method: 'POST', timeout: 1500,
