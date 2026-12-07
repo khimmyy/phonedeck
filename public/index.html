@@ -201,6 +201,60 @@
   .settings p { margin: 0 0 6px; color: var(--dim); font-size: 12px; }
   .setrow { display: flex; flex-wrap: wrap; gap: 4px 18px; }
   #setMsg { color: var(--gpu); font-size: 12px; min-height: 1.2em; }
+  /* Settings: phone look */
+  .setlist { max-width: 460px; margin-bottom: 12px; counter-reset: tile; }
+  .setitem label::before { counter-increment: tile; content: counter(tile) "."; color: var(--dim); width: 1.4em; text-align: right; }
+  .setitem { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
+  .setitem label { flex: 1; }
+  .setitem .small { padding: 3px 9px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 0 0 10px; }
+  .seg button { background: #1b2230; color: var(--dim); border: 0; padding: 8px 14px; font-size: 14px; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: #1f3b3a; color: var(--text); font-weight: 600; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .swatch { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 10px; border: 2px solid var(--line);
+    background: #1b2230; color: var(--text); font-size: 13px; }
+  .swatch.on { border-color: var(--text); }
+  .swatch i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: -4px; border: 1px solid rgba(0,0,0,.4); }
+  .setrow input[type=time] { width: auto; height: auto; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); font-size: 14px; color-scheme: dark; }
+  .setrow input[type=range] { width: 140px; height: auto; }
+
+  /* Themes: set on <html> so the page background follows too */
+  html[data-theme=oled] { --bg: #000; --tile: #0b0b0b; --line: #1c1c1c; }
+  html[data-theme=ocean] { --bg: #06121c; --tile: #0c1f2e; --line: #173247; --cpu: #38bdf8; --gpu: #2dd4bf; --ram: #818cf8; --rx: #7dd3fc; --tx: #fbbf24; }
+  html[data-theme=forest] { --bg: #0a120c; --tile: #122017; --line: #1f3426; --cpu: #86efac; --gpu: #bef264; --ram: #5eead4; --rx: #a3e635; --tx: #fca5a5; }
+  html[data-theme=sunset] { --bg: #140b10; --tile: #22131b; --line: #3a2230; --cpu: #fb923c; --gpu: #facc15; --ram: #f472b6; --rx: #fda4af; --tx: #c4b5fd; }
+
+  /* Styles (phones only) */
+  html[data-style=compact] body { font-size: 13px; }
+  html[data-style=compact] header { margin-bottom: 6px; }
+  html[data-style=compact] #time { font-size: 26px; }
+  html[data-style=compact] .grid { gap: 6px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  html[data-style=compact] .tile { padding: 8px 10px; border-radius: 10px; }
+  html[data-style=compact] .tile h2 { margin-bottom: 4px; }
+  html[data-style=compact] .gauge svg { max-width: 84px; }
+  html[data-style=compact] .cores { height: 56px; }
+  html[data-style=compact] #spark { height: 44px; }
+  html[data-style=compact] #focusTime { font-size: 34px; }
+  html[data-style=compact] .controls button { height: 42px; font-size: 18px; }
+  html[data-style=large] body { font-size: 17px; }
+  html[data-style=large] #time { font-size: 52px; }
+  html[data-style=large] .grid { gap: 14px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  html[data-style=large] .tile h2 { font-size: 13px; }
+  html[data-style=large] .row { font-size: 16px; }
+  html[data-style=large] .gauge { max-width: 180px; }
+  html[data-style=large] .gauge svg { max-width: 160px; }
+  html[data-style=large] .gauge .label { font-size: 18px; }
+  html[data-style=large] .rate b { font-size: 28px; }
+  html[data-style=large] .cores { height: 120px; }
+  html[data-style=large] #spark { height: 100px; }
+  html[data-style=large] #focusTime { font-size: 68px; }
+  html[data-style=large] .sess .name, html[data-style=large] .rem .what { font-size: 18px; }
+  html[data-style=large] .sess .sub, html[data-style=large] .sstate { font-size: 14px; }
+
+  /* Night mode: a black layer over the page; alerts sit above it at full brightness */
+  #nightDim { position: fixed; inset: 0; z-index: 990; background: #000; pointer-events: none; opacity: 0; transition: opacity 3s; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -224,6 +278,7 @@
   </div>
 </div>
 
+<div id="nightDim"></div>
 <div id="app" hidden>
   <header>
     <div><span id="time" class="num">--:--</span><span id="date"></span></div>
@@ -281,19 +336,25 @@
 
     <section class="tile wide settings pc-only" id="setTile">
       <h2>Settings</h2>
-      <h3>What the phone shows</h3>
-      <p>Phones only display. Reminders, the focus timer and these settings are managed here on the PC.</p>
-      <div class="setgrid" id="setTiles">
-        <label><input type="checkbox" data-set="claude"> Claude Code</label>
-        <label><input type="checkbox" data-set="focus"> Focus timer</label>
-        <label><input type="checkbox" data-set="reminders"> Reminders</label>
-        <label><input type="checkbox" data-set="gauges"> CPU / GPU / RAM</label>
-        <label><input type="checkbox" data-set="cores"> CPU cores</label>
-        <label><input type="checkbox" data-set="network"> Network</label>
-        <label><input type="checkbox" data-set="disks"> Disks</label>
-        <label><input type="checkbox" data-set="procs"> Busiest apps</label>
-        <label><input type="checkbox" data-set="media"> Media keys (lets the phone press them)</label>
+      <h3>What the phone shows, in this order</h3>
+      <p>Phones only display. Reminders, the focus timer and these settings are managed here on the PC. Untick a tile to hide it on the phone; use ↑ ↓ to move it. This page follows the same order.</p>
+      <div class="setlist" id="setTiles"></div>
+      <h3>Phone look</h3>
+      <p>Size applies to the phone. The colour theme applies here too, so you can see it.</p>
+      <div class="seg" id="setStyle">
+        <button data-style="compact">Compact</button><button data-style="normal">Normal</button><button data-style="large">Large</button>
       </div>
+      <div class="swatches" id="setTheme"></div>
+      <h3>Night mode</h3>
+      <div class="setrow">
+        <label><input type="checkbox" id="nightOn"> Dim the phone from</label>
+        <input type="time" id="nightFrom" aria-label="Night starts"> <span style="align-self:center">to</span> <input type="time" id="nightTo" aria-label="Night ends">
+      </div>
+      <div class="setrow">
+        <label>Brightness <input type="range" id="nightLevel" min="5" max="90" step="5"> <span id="nightLevelV" class="num"></span></label>
+        <label><input type="checkbox" id="nightMute"> No beeps at night (buzz only)</label>
+      </div>
+      <p>Alerts still show at full brightness at night.</p>
       <h3>Alerts</h3>
       <div class="setrow">
         <label><input type="checkbox" data-set="sound"> Beep with the buzz</label>
@@ -378,7 +439,7 @@
       <div id="remList"><div class="empty">No reminders yet.</div></div>
     </section>
 
-    <section class="tile wide">
+    <section class="tile wide" data-key="media">
       <h2>Media</h2>
       <div class="controls">
         <button class="mediakey" data-a="prev" aria-label="Previous">⏮</button>
@@ -566,7 +627,7 @@ function beep() {
 }
 function alertNow() {
   if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
-  return ui.sound === false ? Promise.resolve(true) : beep(); // Settings on the PC can turn the beep off
+  return quietNow() ? Promise.resolve(true) : beep(); // Settings on the PC can turn the beep off, or off at night
 }
 function stopReminder() { clearInterval(reminder); reminder = null; }
 
@@ -713,7 +774,7 @@ function fmtDur(ms) {
 function chime() {
   if (ui.chime === false) return;
   if (navigator.vibrate) navigator.vibrate(200);
-  if (ui.sound !== false) beep();
+  if (!quietNow()) beep();
 }
 const sessPrev = new Map(); // id -> status
 let sessFirst = true;
@@ -845,31 +906,100 @@ $('focusAlertAlt').addEventListener('click', () => focusAnswer(false));
 
 // ---------- settings (PC) and what phones show ----------
 let isAdmin = false, ui = { phone: {}, sound: true, chime: true }, uiKey = '';
+const TILE_NAMES = {
+  gauges: 'CPU / GPU / RAM', claude: 'Claude Code', focus: 'Focus timer', cores: 'CPU cores', network: 'Network',
+  disks: 'Disks', procs: 'Busiest apps', reminders: 'Reminders', media: 'Media (ticked: the phone may press the keys)',
+};
+const THEME_LIST = [ // name, then three of its colours for the swatch
+  ['default', 'Default', '#4fd1c5', '#7ee081', '#a78bfa'], ['oled', 'OLED black', '#000', '#4fd1c5', '#a78bfa'],
+  ['ocean', 'Ocean', '#38bdf8', '#2dd4bf', '#818cf8'], ['forest', 'Forest', '#86efac', '#bef264', '#5eead4'],
+  ['sunset', 'Sunset', '#fb923c', '#facc15', '#f472b6'],
+];
+let nightNow = false;
+function isNight() {
+  const n = ui.night;
+  if (isAdmin || !n || !n.on || n.from === n.to) return false; // the PC is never dimmed
+  const d = new Date(pcNow()), m = d.getHours() * 60 + d.getMinutes();
+  const [fh, fm] = n.from.split(':').map(Number), [th, tm] = n.to.split(':').map(Number);
+  const from = fh * 60 + fm, to = th * 60 + tm;
+  return from < to ? m >= from && m < to : m >= from || m < to; // 22:00–07:00 wraps past midnight
+}
+function applyNight() {
+  nightNow = isNight();
+  $('nightDim').style.opacity = nightNow ? String(1 - ui.night.level / 100) : '0';
+}
+const quietNow = () => ui.sound === false || (nightNow && ui.night && ui.night.mute);
+
 function applyUi(next) {
   if (!next) return;
   const key = JSON.stringify(next);
   if (key === uiKey) return;
   uiKey = key; ui = next;
-  if (isAdmin) { // the PC shows everything; the boxes say what phones show
-    document.querySelectorAll('[data-set]').forEach((cb) => {
-      const k = cb.dataset.set;
-      cb.checked = k in ui.phone ? ui.phone[k] : !!ui[k];
-    });
-    return;
-  }
+  const root = document.documentElement;
+  if (ui.theme && ui.theme !== 'default') root.dataset.theme = ui.theme; else delete root.dataset.theme;
+  document.querySelectorAll('main > section').forEach((t) => { // order: Settings and Devices stay on top
+    const i = (ui.order || []).indexOf(t.dataset.tile || t.dataset.key);
+    t.style.order = i < 0 ? -1 : i;
+  });
+  drawSpark();
+  if (isAdmin) { renderSettings(); return; }
+  if (ui.style && ui.style !== 'normal') root.dataset.style = ui.style; else delete root.dataset.style;
   document.querySelectorAll('[data-tile]').forEach((t) => { t.hidden = ui.phone[t.dataset.tile] === false; });
   document.querySelectorAll('.mediakey').forEach((b) => { b.hidden = ui.phone.media === false; });
+  applyNight();
 }
-document.addEventListener('change', async (e) => {
-  const cb = e.target.closest('[data-set]');
-  if (!cb) return;
-  const k = cb.dataset.set;
-  const body = k in ui.phone ? { phone: { [k]: cb.checked } } : { [k]: cb.checked };
+function renderSettings() {
+  const order = ui.order || [];
+  $('setTiles').innerHTML = order.map((k, i) => `
+    <div class="setitem">
+      <label><input type="checkbox" data-set="${k}" ${ui.phone[k] !== false ? 'checked' : ''}> ${esc(TILE_NAMES[k] || k)}</label>
+      <button class="small" data-move="${k}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button class="small" data-move="${k}" data-dir="1" ${i === order.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+    </div>`).join('');
+  document.querySelectorAll('[data-set]').forEach((cb) => { if (!(cb.dataset.set in ui.phone)) cb.checked = !!ui[cb.dataset.set]; });
+  document.querySelectorAll('[data-style]').forEach((b) => b.classList.toggle('on', b.dataset.style === (ui.style || 'normal')));
+  $('setTheme').innerHTML = THEME_LIST.map(([k, name, ...c]) =>
+    `<button class="swatch ${k === (ui.theme || 'default') ? 'on' : ''}" data-theme-pick="${k}">${c.map((x) => `<i style="background:${x}"></i>`).join('')}&nbsp; ${name}</button>`).join('');
+  const n = ui.night || {};
+  if (![$('nightFrom'), $('nightTo'), $('nightLevel')].includes(document.activeElement)) {
+    $('nightOn').checked = !!n.on; $('nightFrom').value = n.from || '22:00'; $('nightTo').value = n.to || '07:00';
+    $('nightLevel').value = n.level || 25; $('nightMute').checked = n.mute !== false;
+  }
+  $('nightLevelV').textContent = $('nightLevel').value + '%';
+}
+async function saveSettings(body, undo) {
   try {
     applyUi((await post('/api/settings', body)).ui);
     $('setMsg').textContent = 'Saved. Phones update right away.';
     setTimeout(() => { $('setMsg').textContent = ''; }, 2500);
-  } catch (err) { $('setMsg').textContent = 'Could not save: ' + err.message; cb.checked = !cb.checked; }
+  } catch (err) { $('setMsg').textContent = 'Could not save: ' + err.message; if (undo) undo(); }
+}
+document.addEventListener('change', (e) => {
+  const cb = e.target.closest('[data-set]');
+  if (cb) {
+    const k = cb.dataset.set;
+    return saveSettings(k in ui.phone ? { phone: { [k]: cb.checked } } : { [k]: cb.checked }, () => { cb.checked = !cb.checked; });
+  }
+  if (['nightOn', 'nightFrom', 'nightTo', 'nightLevel', 'nightMute'].includes(e.target.id)) {
+    saveSettings({ night: {
+      on: $('nightOn').checked, from: $('nightFrom').value, to: $('nightTo').value,
+      level: Number($('nightLevel').value), mute: $('nightMute').checked,
+    } });
+  }
+});
+$('nightLevel').addEventListener('input', () => { $('nightLevelV').textContent = $('nightLevel').value + '%'; });
+document.addEventListener('click', (e) => {
+  const mv = e.target.closest('[data-move]');
+  if (mv) {
+    const order = [...ui.order], i = order.indexOf(mv.dataset.move), j = i + Number(mv.dataset.dir);
+    if (i < 0 || j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j], order[i]];
+    return saveSettings({ order });
+  }
+  const st = e.target.closest('[data-style]');
+  if (st) return saveSettings({ style: st.dataset.style });
+  const th = e.target.closest('[data-theme-pick]');
+  if (th) return saveSettings({ theme: th.dataset.themePick });
 });
 
 // ---------- clock ----------
@@ -877,6 +1007,7 @@ function tick() {
   const d = new Date();
   $('time').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   $('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  if (ui.night) applyNight();
 }
 setInterval(tick, 1000); tick();
 

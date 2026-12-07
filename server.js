@@ -166,6 +166,31 @@ if (typeof cfg.ui.sound !== 'boolean') cfg.ui.sound = true;
 if (typeof cfg.ui.chime !== 'boolean') cfg.ui.chime = true;
 if (!(cfg.ui.focusMin >= 1 && cfg.ui.focusMin <= 180)) cfg.ui.focusMin = 25;
 if (!(cfg.ui.breakMin >= 1 && cfg.ui.breakMin <= 60)) cfg.ui.breakMin = 5;
+// The phone's look: tile order, size style, colour theme and night dimming.
+const STYLES = ['compact', 'normal', 'large'];
+const THEMES = ['default', 'oled', 'ocean', 'forest', 'sunset'];
+const DEFAULT_ORDER = ['gauges', 'claude', 'focus', 'cores', 'network', 'disks', 'procs', 'reminders', 'media'];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanOrder(list) { // every tile exactly once; unknown names dropped, missing ones added at the end
+  const seen = new Set((Array.isArray(list) ? list : []).filter((k) => PHONE_TILES.includes(k)));
+  return [...seen, ...DEFAULT_ORDER.filter((k) => !seen.has(k))];
+}
+function cleanNight(n, old) {
+  n = n && typeof n === 'object' ? n : {};
+  old = old || { on: false, from: '22:00', to: '07:00', level: 25, mute: true };
+  const level = Math.round(Number(n.level));
+  return {
+    on: typeof n.on === 'boolean' ? n.on : old.on,
+    from: HHMM.test(n.from) ? n.from : old.from,
+    to: HHMM.test(n.to) ? n.to : old.to,
+    level: level >= 5 && level <= 90 ? level : old.level, // screen brightness at night, in %
+    mute: typeof n.mute === 'boolean' ? n.mute : old.mute, // no beeps at night, buzz only
+  };
+}
+cfg.ui.order = cleanOrder(cfg.ui.order);
+if (!STYLES.includes(cfg.ui.style)) cfg.ui.style = 'normal';
+if (!THEMES.includes(cfg.ui.theme)) cfg.ui.theme = 'default';
+cfg.ui.night = cleanNight(cfg.ui.night);
 state.ui = cfg.ui;
 Object.assign(state.focus, { focusMin: cfg.ui.focusMin, breakMin: cfg.ui.breakMin });
 const saveConfig = () => {
@@ -458,6 +483,10 @@ function handle(req, res, viewOnly) {
       for (const k of Object.keys(cfg.ui.phone)) if (typeof p[k] === 'boolean') cfg.ui.phone[k] = p[k];
       if (typeof b.sound === 'boolean') cfg.ui.sound = b.sound;
       if (typeof b.chime === 'boolean') cfg.ui.chime = b.chime;
+      if (Array.isArray(b.order)) cfg.ui.order = cleanOrder(b.order);
+      if (STYLES.includes(b.style)) cfg.ui.style = b.style;
+      if (THEMES.includes(b.theme)) cfg.ui.theme = b.theme;
+      if (b.night) cfg.ui.night = cleanNight(b.night, cfg.ui.night);
       saveConfig();
       sendJson(res, 200, { ok: true, ui: cfg.ui });
     });

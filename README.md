@@ -81,6 +81,14 @@ On the PC, in the **Reminders** tile, write what to remember, pick a time (or ta
 
 When one is due, every open panel shows a full-screen blue **Reminder** card. The phone buzzes and beeps every 20 seconds for up to 15 minutes, until you tap **Hide**, or **Snooze 10 min** on the PC. The PC keeps the list in `reminders.json`, so reminders ring even if the phone's browser was asleep when you set them. A reminder that came due while PhoneDeck was off rings once when it starts again. PhoneDeck has to be running for them to ring.
 
+## Phone look and night mode
+
+In the PC's **Settings** tile:
+- **Order:** tick the tiles the phone shows and move them with ↑ ↓. The PC page follows the same order.
+- **Size:** **Compact** fits more on a small screen. **Large** is for reading from across the desk. Size only changes the phone.
+- **Colour theme:** Default, OLED black, Ocean, Forest or Sunset. The theme applies to the PC page too, so you can see it.
+- **Night mode:** dims the phone between two times you pick, for example 22:00 to 07:00, to a brightness you choose. It can also mute the beeps at night, so alerts only buzz. Alerts still show at full brightness. The phone uses its own clock, and night mode never dims the PC.
+
 ## Settings (`config.json`, created on first run)
 
 | Setting | Default | Meaning |
@@ -90,7 +98,7 @@ When one is due, every open panel shows a full-screen blue **Reminder** card. Th
 | `gpu` | `true` | Set to `false` to stop asking the NVIDIA card for stats, which lets it sleep and saves laptop battery |
 | `token` | random | The PC's own admin key. Never leaves this PC. |
 | `devices` | `[]` | Approved phones. Remove them in the Devices panel. |
-| `ui` | all on | What phones show, the alert sounds and the last focus length. Change it in the PC's **Settings** tile. |
+| `ui` | all on | What phones show and in what order, size, theme, night mode, the alert sounds and the last focus length. Change it in the PC's **Settings** tile. |
 
 Restart PhoneDeck after editing the file by hand. The Settings tile applies right away.
 
