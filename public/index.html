@@ -253,6 +253,17 @@
   html[data-style=large] .sess .name, html[data-style=large] .rem .what { font-size: 18px; }
   html[data-style=large] .sess .sub, html[data-style=large] .sstate { font-size: 14px; }
 
+  /* Dragging tiles to reorder them (PC only) */
+  main > section { position: relative; }
+  .drag-handle { position: absolute; top: 6px; right: 8px; z-index: 2; padding: 2px 6px; border-radius: 6px; font-size: 16px;
+    line-height: 1; color: var(--dim); opacity: .45; cursor: grab; user-select: none; touch-action: none; }
+  .drag-handle:hover { opacity: 1; background: var(--line); }
+  section.dragging { opacity: .35; }
+  section.drop-before { box-shadow: -4px 0 0 0 var(--cpu); }
+  section.drop-after { box-shadow: 4px 0 0 0 var(--cpu); }
+  section.wide.drop-before { box-shadow: 0 -4px 0 0 var(--cpu); }
+  section.wide.drop-after { box-shadow: 0 4px 0 0 var(--cpu); }
+
   /* Night mode: a black layer over the page; alerts sit above it at full brightness */
   #nightDim { position: fixed; inset: 0; z-index: 990; background: #000; pointer-events: none; opacity: 0; transition: opacity 3s; }
   [hidden] { display: none !important; }
@@ -337,7 +348,7 @@
     <section class="tile wide settings pc-only" id="setTile">
       <h2>Settings</h2>
       <h3>What the phone shows, in this order</h3>
-      <p>Phones only display. Reminders, the focus timer and these settings are managed here on the PC. Untick a tile to hide it on the phone; use ↑ ↓ to move it. This page follows the same order.</p>
+      <p>Phones only display. Reminders, the focus timer and these settings are managed here on the PC. Untick a tile to hide it on the phone. To move a tile, drag it by its ⠿ handle (top right of each tile), or use ↑ ↓ here. The phone gets the same order.</p>
       <div class="setlist" id="setTiles"></div>
       <h3>Phone look</h3>
       <p>Size applies to the phone. The colour theme applies here too, so you can see it.</p>
@@ -987,6 +998,51 @@ document.addEventListener('change', (e) => {
     } });
   }
 });
+// Drag a tile by its ⠿ handle to move it. PC only; the phone gets the same order.
+const tileKey = (t) => t && (t.dataset.tile || t.dataset.key);
+let dragKey = null;
+function clearDropMarks() { document.querySelectorAll('.drop-before, .drop-after').forEach((t) => t.classList.remove('drop-before', 'drop-after')); }
+function dropSide(t, e) {
+  const r = t.getBoundingClientRect();
+  return t.classList.contains('wide') ? (e.clientY < r.top + r.height / 2 ? 'before' : 'after')
+    : (e.clientX < r.left + r.width / 2 ? 'before' : 'after');
+}
+function setupDrag() {
+  document.querySelectorAll('main > section').forEach((t) => {
+    if (!tileKey(t) || t.querySelector('.drag-handle')) return;
+    const h = document.createElement('span');
+    h.className = 'drag-handle'; h.textContent = '⠿'; h.title = 'Drag to move this tile';
+    h.setAttribute('aria-hidden', 'true');
+    h.addEventListener('mousedown', () => { t.draggable = true; }); // only the handle starts a drag, so inputs keep working
+    t.prepend(h);
+    t.addEventListener('dragstart', (e) => {
+      dragKey = tileKey(t);
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', dragKey);
+      requestAnimationFrame(() => t.classList.add('dragging'));
+    });
+    t.addEventListener('dragend', () => { t.draggable = false; t.classList.remove('dragging'); clearDropMarks(); dragKey = null; });
+    t.addEventListener('dragover', (e) => {
+      if (!dragKey || tileKey(t) === dragKey) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      clearDropMarks();
+      t.classList.add('drop-' + dropSide(t, e));
+    });
+    t.addEventListener('drop', (e) => {
+      if (!dragKey || tileKey(t) === dragKey) return;
+      e.preventDefault();
+      const order = ui.order.filter((k) => k !== dragKey);
+      const at = order.indexOf(tileKey(t)) + (dropSide(t, e) === 'after' ? 1 : 0);
+      order.splice(at, 0, dragKey);
+      clearDropMarks();
+      saveSettings({ order });
+    });
+  });
+  document.addEventListener('mouseup', () => document.querySelectorAll('main > section[draggable=true]').forEach((t) => {
+    if (!t.classList.contains('dragging')) t.draggable = false;
+  }));
+}
 $('nightLevel').addEventListener('input', () => { $('nightLevelV').textContent = $('nightLevel').value + '%'; });
 document.addEventListener('click', (e) => {
   const mv = e.target.closest('[data-move]');
@@ -1190,6 +1246,7 @@ async function init() {
     return showNeedToken();
   }
   document.body.classList.toggle('viewer', !isAdmin);
+  if (isAdmin) setupDrag();
   $('app').hidden = false;
   connect();
 }
