@@ -3,6 +3,8 @@
 Shows your PC's stats on an old phone, with media buttons. The phone uses its normal browser, so there's no app to install on it. The PC side runs on Node.js.
 
 **Shows:** clock, CPU (total and per core), NVIDIA GPU (use, temperature, memory), RAM, network up/down speeds with a 1-minute graph, free disk space, the 5 busiest apps, and the laptop battery.
+**Tiles:** Claude Code status and permission alerts, a focus timer, reminders, and Now playing with album art. Any tile can go full screen.
+**Looks:** drag tiles into any order, compact or large size, five colour themes, and a night mode that dims the phone.
 **Buttons:** previous / play-pause / next, volume down / mute / up, lock PC, keep screen on.
 
 **The PC manages, the phone displays.** Open `http://localhost:8765/` on the PC to add reminders, run the focus timer and choose in **Settings** what the phone shows. The phone only shows things. On the phone you can hide an alert, and press the media keys if Settings allows it.
