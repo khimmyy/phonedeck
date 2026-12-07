@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<meta name="mobile-web-app-capable" content="yes">
+<title>PhoneDeck</title>
+<style>
+  :root {
+    --bg: #0b0e14; --tile: #141922; --line: #232a36; --text: #e6e9ef; --dim: #8a93a6;
+    --cpu: #4fd1c5; --gpu: #7ee081; --ram: #a78bfa; --rx: #60a5fa; --tx: #f6a35c;
+    --warn: #f6c35c; --hot: #f87171;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent; user-select: none; }
+  body { padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+         max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+  #time { font-size: 34px; font-weight: 600; letter-spacing: -0.5px; }
+  #date { color: var(--dim); display: block; font-size: 13px; }
+  .meta { color: var(--dim); font-size: 13px; flex: 1; min-width: 0;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .right { display: flex; align-items: center; gap: 10px; color: var(--dim); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--hot); }
+  .dot.on { background: var(--gpu); }
+  .iconbtn { background: var(--tile); color: var(--text); border: 1px solid var(--line);
+             border-radius: 10px; width: 38px; height: 38px; font-size: 18px; }
+
+  .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .tile { background: var(--tile); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+  .tile h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em;
+             text-transform: uppercase; color: var(--dim); }
+  .wide { grid-column: 1 / -1; }
+
+  .gauges { display: flex; justify-content: space-around; gap: 6px; }
+  .gauge { text-align: center; flex: 1; max-width: 140px; }
+  .gauge svg { width: 100%; max-width: 120px; display: block; margin: 0 auto; }
+  .gauge .track { stroke: var(--line); }
+  .gauge .val { transition: stroke-dasharray .6s ease, stroke .3s; }
+  .gauge text { fill: var(--text); font-size: 24px; font-weight: 600; }
+  .gauge .label { font-weight: 600; margin-top: -6px; }
+  .gauge .sub { color: var(--dim); font-size: 12px; min-height: 1.35em;
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .cores { display: flex; gap: 3px; height: 90px; }
+  .core { flex: 1; background: var(--line); border-radius: 3px; height: 100%; position: relative; overflow: hidden; }
+  .core i { position: absolute; left: 0; right: 0; bottom: 0; background: var(--cpu); transition: height .6s ease; }
+
+  .rates { display: flex; gap: 18px; margin-bottom: 6px; }
+  .rate b { font-size: 20px; font-weight: 600; }
+  .rate span { color: var(--dim); font-size: 12px; display: block; }
+  .rx b { color: var(--rx); } .tx b { color: var(--tx); }
+  #spark { width: 100%; height: 70px; display: block; }
+
+  .row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .row .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .v { color: var(--dim); white-space: nowrap; }
+  .bar { height: 7px; background: var(--line); border-radius: 4px; margin: 4px 0 10px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--ram); transition: width .6s ease; }
+  .procs .row { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .procs .row:last-child { border-bottom: 0; }
+
+  .controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .controls button { background: #1b2230; color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+                     height: 56px; font-size: 22px; touch-action: manipulation; }
+  .controls button:active { background: #263044; transform: scale(.97); }
+  .controls .primary { background: #1f3b3a; border-color: #2e5856; }
+
+  .banner { background: #16202e; border: 1px solid #2a3b55; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+  .banner code { display: block; margin: 6px 0; padding: 8px 10px; background: var(--bg); border-radius: 8px;
+                 user-select: all; word-break: break-all; color: var(--rx); font-size: 15px; }
+  .banner p { margin: 4px 0; color: var(--dim); }
+  .banner button { float: right; }
+  .center { display: grid; place-items: center; min-height: 80vh; text-align: center; color: var(--dim); }
+  .center strong { color: var(--text); font-size: 18px; display: block; margin-bottom: 6px; }
+  .empty { color: var(--dim); font-size: 13px; }
+
+  .pair { max-width: 340px; width: 100%; }
+  .pair p { margin: 6px 0 14px; }
+  .pair input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+                background: var(--tile); color: var(--text); font-size: 16px; margin-bottom: 10px; }
+  .cta, .ghost, .small { border-radius: 10px; font-size: 15px; padding: 11px 16px; border: 1px solid var(--line); }
+  .cta { width: 100%; background: #1f3b3a; border-color: #2e5856; color: var(--text); font-weight: 600; }
+  .ghost { background: transparent; color: var(--dim); }
+  .code { font-size: 44px; font-weight: 700; letter-spacing: .25em; color: var(--text); margin: 8px 0 16px; }
+  .msg { color: var(--warn); min-height: 1.3em; }
+
+  .dev { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .dev:last-child { border-bottom: 0; }
+  .dev .info { flex: 1; min-width: 0; }
+  .dev .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dev .sub { color: var(--dim); font-size: 12px; }
+  .dev .pcode { font-size: 20px; font-weight: 700; letter-spacing: .15em; }
+  .small { padding: 7px 12px; font-size: 13px; background: #1b2230; color: var(--text); }
+  .small.ok { background: #1f3b3a; border-color: #2e5856; }
+  .small.bad { color: var(--hot); }
+  .req { background: #1d2333; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; border-bottom: 0; }
+  .onl { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--line); margin-right: 5px; }
+  .onl.on { background: var(--gpu); }
+  @media (max-height: 500px) {
+    #time { font-size: 26px; }
+    .gauge svg { max-width: 84px; }
+    .gauge text { font-size: 26px; }
+    .cores { height: 64px; }
+    #spark { height: 52px; }
+    .controls button { height: 44px; font-size: 19px; }
+  }
+  /* Claude alert: full-screen overlay that stays until Hide is tapped */
+  .claude-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+    background: rgba(8, 6, 2, .88); animation: flash 1.2s ease-in-out infinite; }
+  .claude-card { width: min(560px, 100%); text-align: center; padding: 22px 20px 18px; border-radius: 20px;
+    background: #2e2210; border: 3px solid var(--warn); box-shadow: 0 0 40px rgba(246,195,92,.45); }
+  .claude-card .ico { font-size: 56px; line-height: 1; }
+  .claude-card strong { display: block; font-size: 26px; color: var(--warn); margin: 8px 0 6px; }
+  .claude-card .msg2 { font-size: 18px; margin-bottom: 6px; word-break: break-word; }
+  .claude-card .sub { color: var(--dim); font-size: 14px; margin-bottom: 16px; }
+  .claude-card .cta { font-size: 18px; padding: 14px; }
+  .claude-overlay.answered { animation: none; background: rgba(4, 10, 6, .85); }
+  .claude-overlay.answered .claude-card { border-color: var(--gpu); background: #12261a; box-shadow: none; }
+  .claude-overlay.answered strong { color: var(--gpu); }
+  @keyframes flash { 50% { background: rgba(70, 48, 8, .92); } }
+  @media (prefers-reduced-motion: reduce) { .claude-overlay { animation: none; } }
+  @media (max-height: 500px) {
+    .claude-card { padding: 12px 16px; }
+    .claude-card .ico { font-size: 34px; }
+    .claude-card strong { font-size: 20px; margin: 4px 0; }
+    .claude-card .sub { margin-bottom: 10px; }
+    .claude-card .cta { padding: 10px; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="needToken" class="center" hidden>
+  <div class="pair">
+    <div id="pairAsk">
+      <strong>Connect this phone to PhoneDeck</strong>
+      <p>Give it a name, then approve it on your PC.</p>
+      <input id="pairName" maxlength="40" placeholder="e.g. Old Samsung">
+      <button id="pairBtn" class="cta">Ask to connect</button>
+    </div>
+    <div id="pairWait" hidden>
+      <strong>Waiting for approval</strong>
+      <p>On your PC, open <b>localhost:8765</b> and approve the request with this code:</p>
+      <div class="code num" id="pairCode">----</div>
+      <button id="pairCancel" class="ghost">Cancel</button>
+    </div>
+    <p id="pairMsg" class="msg"></p>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div><span id="time" class="num">--:--</span><span id="date"></span></div>
+    <div class="meta" id="meta"></div>
+    <div class="right">
+      <span id="battery" class="num"></span>
+      <span id="status" class="dot" title="Connection"></span>
+      <button class="iconbtn" id="fsBtn" aria-label="Full screen">⛶</button>
+    </div>
+  </header>
+
+  <div id="claudeAlert" class="claude-overlay" hidden role="alertdialog" aria-labelledby="claudeTitle">
+    <div class="claude-card">
+      <div class="ico">⚠</div>
+      <strong id="claudeTitle">Claude is waiting for you</strong>
+      <div class="msg2" id="claudeMsg"></div>
+      <div class="sub" id="claudeSub"></div>
+      <button class="cta" id="claudeDismiss">Hide</button>
+    </div>
+  </div>
+
+  <main class="grid">
+    <section class="tile wide" id="devTile" hidden>
+      <h2>Devices</h2>
+      <div id="devPending"></div>
+      <div id="devList"></div>
+      <div id="devHow" class="banner" style="margin:10px 0 0"></div>
+    </section>
+
+    <section class="tile wide">
+      <div class="gauges">
+        <div class="gauge" id="gCpu"></div>
+        <div class="gauge" id="gGpu"></div>
+        <div class="gauge" id="gRam"></div>
+      </div>
+    </section>
+
+    <section class="tile">
+      <h2>CPU cores</h2>
+      <div class="cores" id="cores"></div>
+    </section>
+
+    <section class="tile">
+      <h2>Network</h2>
+      <div class="rates">
+        <div class="rate rx"><span>↓ Download</span><b class="num" id="rx">–</b></div>
+        <div class="rate tx"><span>↑ Upload</span><b class="num" id="tx">–</b></div>
+      </div>
+      <canvas id="spark"></canvas>
+    </section>
+
+    <section class="tile">
+      <h2>Disks</h2>
+      <div id="disks"></div>
+    </section>
+
+    <section class="tile procs">
+      <h2>Busiest apps</h2>
+      <div id="procs"><div class="empty">Measuring…</div></div>
+    </section>
+
+    <section class="tile wide">
+      <h2>Media</h2>
+      <div class="controls">
+        <button data-a="prev" aria-label="Previous">⏮</button>
+        <button data-a="playpause" class="primary" aria-label="Play or pause">⏯</button>
+        <button data-a="next" aria-label="Next">⏭</button>
+        <button data-a="lock" aria-label="Lock PC">🔒</button>
+        <button data-a="voldown" aria-label="Volume down">🔉</button>
+        <button data-a="mute" aria-label="Mute">🔇</button>
+        <button data-a="volup" aria-label="Volume up">🔊</button>
+        <button id="wakeBtn" aria-label="Keep screen on">☀</button>
+        <button id="testAlertBtn" aria-label="Test the Claude alert sound and buzz" style="grid-column: span 4; font-size: 15px; height: 44px">🔔 Test alert sound and buzz</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+
+// ---------- token handling ----------
+// Old versions put a code in the link; devices now ask to connect instead.
+if (location.search) history.replaceState(null, '', location.pathname);
+let token = localStorage.getItem('pdDevice') || '';
+const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+
+// ---------- formatting ----------
+function fmtBytes(n) {
+  if (n == null) return '–';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (n >= 100 || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i];
+}
+const fmtRate = (n) => fmtBytes(n) + '/s';
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- gauges ----------
+const R = 50, C = 2 * Math.PI * R, ARC = C * 0.75;
+function makeGauge(el, label, color) {
+  el.innerHTML = `
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="track" cx="60" cy="60" r="${R}" fill="none" stroke-width="10" stroke-linecap="round"
+        stroke-dasharray="${ARC} ${C}" transform="rotate(135 60 60)"/>
+      <circle class="val" cx="60" cy="60" r="${R}" fill="none" stroke-width="10" stroke-linecap="round"
+        style="stroke:${color}" stroke-dasharray="0 ${C}" transform="rotate(135 60 60)"/>
+      <text x="60" y="68" text-anchor="middle" class="num">–</text>
+    </svg>
+    <div class="label">${label}</div><div class="sub"></div>`;
+  const val = el.querySelector('.val'), txt = el.querySelector('text'), sub = el.querySelector('.sub');
+  return (pct, subText) => {
+    if (pct == null) { val.setAttribute('stroke-dasharray', `0 ${C}`); txt.textContent = '–'; sub.textContent = subText || ''; return; }
+    const p = Math.max(0, Math.min(100, pct));
+    val.setAttribute('stroke-dasharray', `${ARC * p / 100} ${C}`);
+    val.style.stroke = (p >= 90 ? 'var(--hot)' : p >= 75 ? 'var(--warn)' : color);
+    txt.textContent = Math.round(p) + '%';
+    sub.textContent = subText || '';
+  };
+}
+const setCpu = makeGauge($('gCpu'), 'CPU', 'var(--cpu)');
+const setGpu = makeGauge($('gGpu'), 'GPU', 'var(--gpu)');
+const setRam = makeGauge($('gRam'), 'RAM', 'var(--ram)');
+
+// ---------- network sparkline ----------
+const hist = { rx: [], tx: [] };
+const HIST = 60;
+function drawSpark() {
+  const cv = $('spark'), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const max = Math.max(1024, ...hist.rx, ...hist.tx);
+  const css = getComputedStyle(document.documentElement);
+  for (const [key, color] of [['rx', css.getPropertyValue('--rx')], ['tx', css.getPropertyValue('--tx')]]) {
+    const a = hist[key];
+    if (a.length < 2) continue;
+    g.beginPath();
+    a.forEach((v, i) => {
+      const x = (i + HIST - a.length) / (HIST - 1) * w;
+      const y = h - 2 - (v / max) * (h - 6);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.strokeStyle = color.trim(); g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  }
+}
+
+// ---------- render ----------
+let coreEls = [];
+function render(s) {
+  $('meta').textContent = `${s.host} · up ${fmtUptime(s.uptime)}`;
+
+  setCpu(s.cpu.total, s.cpu.model.replace(/\(R\)|\(TM\)|CPU|@.*$/g, '').replace(/\s+/g, ' ').trim());
+  if (s.gpu) {
+    const bits = [];
+    if (s.gpu.temp != null) bits.push(s.gpu.temp + '°C');
+    if (s.gpu.memUsed != null && s.gpu.memTotal) bits.push(`${(s.gpu.memUsed / 1024).toFixed(1)}/${(s.gpu.memTotal / 1024).toFixed(0)} GB`);
+    setGpu(s.gpu.util, bits.join(' · '));
+  } else setGpu(null, 'not available');
+  setRam(s.mem.used / s.mem.total * 100, `${fmtBytes(s.mem.used)} / ${fmtBytes(s.mem.total)}`);
+
+  const cores = $('cores');
+  if (coreEls.length !== s.cpu.cores.length) {
+    cores.innerHTML = s.cpu.cores.map(() => '<div class="core"><i></i></div>').join('');
+    coreEls = [...cores.querySelectorAll('i')];
+  }
+  s.cpu.cores.forEach((v, i) => { coreEls[i].style.height = v + '%'; });
+
+  $('rx').textContent = fmtRate(s.net.rx);
+  $('tx').textContent = fmtRate(s.net.tx);
+  hist.rx.push(s.net.rx); hist.tx.push(s.net.tx);
+  if (hist.rx.length > HIST) { hist.rx.shift(); hist.tx.shift(); }
+  drawSpark();
+
+  $('disks').innerHTML = s.disks.length ? s.disks.map((d) => {
+    const p = d.used / d.total * 100;
+    const color = p >= 90 ? 'var(--hot)' : p >= 75 ? 'var(--warn)' : 'var(--ram)';
+    return `<div class="row"><span class="k">${esc(d.name)}</span><span class="v num">${fmtBytes(d.total - d.used)} free of ${fmtBytes(d.total)}</span></div>
+            <div class="bar"><i style="width:${p.toFixed(1)}%;background:${color}"></i></div>`;
+  }).join('') : '<div class="empty">No disks found</div>';
+
+  if (s.procs.length) {
+    $('procs').innerHTML = s.procs.map((p) =>
+      `<div class="row"><span class="k">${esc(p.n)}</span><span class="v num">${Number(p.c).toFixed(1)}%</span></div>`).join('');
+  }
+
+  renderClaude(s.claude);
+  $('battery').textContent = s.battery ? `${s.battery.ac ? '⚡' : '🔋'} ${s.battery.pct}%` : '';
+}
+
+// ---------- Claude Code alert ----------
+// A full-screen alert while Claude Code waits for a permission answer. It stays until Hide is
+// tapped, even after the question is answered. You answer on the PC or in the Claude app.
+let lastAlertAt = 0;
+let dismissedAt = 0;
+let reminder = null;
+
+// The beep is a short WAV built here and played through an <audio> element. That uses the
+// phone's media volume and works on more phones than Web Audio.
+function makeBeepUrl() {
+  const rate = 22050, total = Math.round(rate * 1.0);
+  const pcm = new Int16Array(total);
+  for (const [start, freq] of [[0, 880], [0.32, 1100], [0.64, 1320]]) {
+    const s0 = Math.round(start * rate), n = Math.round(0.26 * rate);
+    for (let i = 0; i < n && s0 + i < total; i++) {
+      const env = Math.min(1, i / (0.01 * rate), (n - i) / (0.02 * rate));
+      const wave = Math.sin(2 * Math.PI * freq * i / rate) >= 0 ? 1 : -1; // square wave: loud and clear
+      pcm[s0 + i] = wave * env * 0.7 * 32767;
+    }
+  }
+  const header = new DataView(new ArrayBuffer(44));
+  const str = (o, t) => [...t].forEach((ch, k) => header.setUint8(o + k, ch.charCodeAt(0)));
+  str(0, 'RIFF'); header.setUint32(4, 36 + pcm.byteLength, true); str(8, 'WAVE');
+  str(12, 'fmt '); header.setUint32(16, 16, true); header.setUint16(20, 1, true); header.setUint16(22, 1, true);
+  header.setUint32(24, rate, true); header.setUint32(28, rate * 2, true); header.setUint16(32, 2, true); header.setUint16(34, 16, true);
+  str(36, 'data'); header.setUint32(40, pcm.byteLength, true);
+  return URL.createObjectURL(new Blob([header, pcm], { type: 'audio/wav' }));
+}
+const beepAudio = new Audio(makeBeepUrl());
+beepAudio.preload = 'auto';
+let audioUnlocked = false;
+function unlockAudio() { // browsers only allow sound after a tap, so prime it on the first one
+  if (audioUnlocked) return;
+  beepAudio.muted = true;
+  beepAudio.play().then(() => {
+    beepAudio.pause(); beepAudio.currentTime = 0; beepAudio.muted = false; audioUnlocked = true;
+  }).catch(() => { beepAudio.muted = false; });
+}
+document.addEventListener('pointerdown', unlockAudio);
+function beep() {
+  beepAudio.muted = false;
+  beepAudio.currentTime = 0;
+  return beepAudio.play().then(() => true).catch(() => false);
+}
+function alertNow() {
+  if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
+  return beep();
+}
+function stopReminder() { clearInterval(reminder); reminder = null; }
+
+function renderClaude(c) {
+  const box = $('claudeAlert');
+  if (!c || c.at === dismissedAt) {
+    stopReminder();
+    box.hidden = true;
+    document.title = document.title.replace(/^⚠ /, '');
+    return;
+  }
+  const answered = !!c.answered;
+  box.classList.toggle('answered', answered);
+  $('claudeTitle').textContent = answered ? 'Claude got your answer' : 'Claude is waiting for you';
+  $('claudeMsg').textContent = c.message;
+  const mins = Math.floor((Date.now() - c.at) / 60000);
+  $('claudeSub').textContent = (c.project ? c.project + ' · ' : '') + (mins < 1 ? 'just now' : mins + ' min ago') + ' · '
+    + (answered ? 'tap Hide to close' : 'answer on the PC or in the Claude app');
+  box.hidden = false;
+  if (!document.title.startsWith('⚠ ')) document.title = '⚠ ' + document.title;
+  if (c.at !== lastAlertAt) { // a new question: buzz and beep now, then every 20 s until answered or hidden
+    lastAlertAt = c.at;
+    alertNow();
+    stopReminder();
+    reminder = setInterval(alertNow, 20000);
+  }
+  if (answered) stopReminder();
+}
+$('claudeDismiss').addEventListener('click', () => {
+  dismissedAt = lastAlertAt;
+  stopReminder();
+  $('claudeAlert').hidden = true;
+  fetch('/api/claude/dismiss', { method: 'POST', headers: { 'X-Token': token } }).catch(() => {});
+});
+
+// ---------- clock ----------
+function tick() {
+  const d = new Date();
+  $('time').textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  $('date').textContent = d.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+}
+setInterval(tick, 1000); tick();
+
+// ---------- connection ----------
+let es = null;
+function setStatus(on) { $('status').classList.toggle('on', on); }
+function connect() {
+  if (es) es.close();
+  es = new EventSource('/api/stream' + (token ? '?t=' + encodeURIComponent(token) : ''));
+  es.onopen = () => setStatus(true);
+  es.onmessage = (e) => { try { render(JSON.parse(e.data)); } catch (err) { console.error(err); } };
+  es.onerror = async () => {
+    setStatus(false);
+    if (es.readyState !== EventSource.CLOSED) return; // browser will retry by itself
+    try {
+      const r = await fetch('/api/ping' + (token ? '?t=' + encodeURIComponent(token) : ''));
+      if (r.status === 401) { localStorage.removeItem('pdDevice'); token = ''; return showNeedToken('This phone was removed or is no longer approved.'); }
+    } catch { /* PC unreachable, keep trying */ }
+    setTimeout(connect, 3000);
+  };
+}
+// ---------- asking to connect (phones) ----------
+let pairPoll = null;
+function guessName() {
+  const m = navigator.userAgent.match(/Android [\d.]+; ([^;)]+)/);
+  const model = m ? m[1].replace(/ Build.*/, '').trim() : '';
+  if (model && model !== 'K') return model;
+  return /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Android phone';
+}
+function showNeedToken(msg) {
+  if (es) { es.close(); es = null; }
+  clearInterval(pairPoll);
+  $('app').hidden = true;
+  $('needToken').hidden = false;
+  $('pairAsk').hidden = false;
+  $('pairWait').hidden = true;
+  $('pairMsg').textContent = msg || '';
+  if (!$('pairName').value) $('pairName').value = guessName();
+}
+$('pairBtn').addEventListener('click', async () => {
+  $('pairMsg').textContent = '';
+  $('pairBtn').disabled = true;
+  try {
+    const r = await fetch('/api/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: $('pairName').value }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    $('pairCode').textContent = j.code;
+    $('pairAsk').hidden = true;
+    $('pairWait').hidden = false;
+    clearInterval(pairPoll);
+    pairPoll = setInterval(async () => {
+      let st;
+      try { st = (await (await fetch('/api/pair/status?id=' + encodeURIComponent(j.id))).json()).status; } catch { return; }
+      if (st === 'approved') {
+        clearInterval(pairPoll);
+        token = j.token;
+        localStorage.setItem('pdDevice', token);
+        $('needToken').hidden = true;
+        $('app').hidden = false;
+        connect();
+      } else if (st === 'denied') {
+        showNeedToken('The PC turned down this request.');
+      } else if (st === 'expired' || st === 'unknown') {
+        showNeedToken('The request timed out. Try again.');
+      }
+    }, 2000);
+  } catch (e) {
+    $('pairMsg').textContent = 'Could not reach the PC: ' + e.message;
+  } finally {
+    $('pairBtn').disabled = false;
+  }
+});
+$('pairCancel').addEventListener('click', () => showNeedToken());
+
+// ---------- managing devices (this PC) ----------
+function ago(ms) {
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 90) return 'just now';
+  if (s < 5400) return Math.round(s / 60) + ' min ago';
+  if (s < 172800) return Math.round(s / 3600) + ' h ago';
+  return Math.round(s / 86400) + ' days ago';
+}
+function renderDevices(d) {
+  $('devPending').innerHTML = d.pending.map((p) => `
+    <div class="dev req">
+      <div class="info"><div class="name">${esc(p.name)} wants to connect</div>
+        <div class="sub">from ${esc(p.ip)} · approve only if the phone shows this code</div></div>
+      <span class="pcode num">${esc(p.code)}</span>
+      <button class="small ok" data-dev="approve" data-id="${esc(p.id)}">Approve</button>
+      <button class="small bad" data-dev="deny" data-id="${esc(p.id)}">Deny</button>
+    </div>`).join('');
+  $('devList').innerHTML = d.devices.length ? d.devices.map((x) => `
+    <div class="dev">
+      <div class="info"><div class="name"><span class="onl ${x.online ? 'on' : ''}"></span>${esc(x.name)}</div>
+        <div class="sub">${x.online ? 'Connected now' : x.lastSeen ? 'Last seen ' + ago(x.lastSeen) : 'Approved ' + new Date(x.added).toLocaleDateString()}</div></div>
+      <button class="small bad" data-dev="remove" data-id="${esc(x.id)}">Remove</button>
+    </div>`).join('') : '<div class="empty">No phones approved yet.</div>';
+  document.title = d.pending.length ? `(${d.pending.length}) PhoneDeck` : 'PhoneDeck';
+}
+async function refreshDevices() {
+  try { renderDevices(await (await fetch('/api/devices')).json()); } catch { /* server restarting */ }
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-dev]');
+  if (!b) return;
+  const act = b.dataset.dev;
+  if (act === 'remove' && !confirm('Remove this device? It will be disconnected and must ask again to reconnect.')) return;
+  const r = await fetch('/api/devices/' + act, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Token': token },
+    body: JSON.stringify({ id: b.dataset.id }),
+  });
+  const j = await r.json();
+  if (!r.ok) { alert(j.error); refreshDevices(); } else renderDevices(j);
+});
+
+// ---------- controls ----------
+document.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', async () => {
+  const action = b.dataset.a;
+  if (action === 'lock' && !confirm('Lock the PC?')) return;
+  if (navigator.vibrate) navigator.vibrate(15);
+  try {
+    const r = await fetch('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Token': token },
+      body: JSON.stringify({ action }),
+    });
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+  } catch (e) { alert('That didn\'t work: ' + e.message); }
+}));
+
+$('testAlertBtn').addEventListener('click', async () => {
+  const ok = await alertNow();
+  if (!ok) alert('The browser blocked the sound. Check that Chrome is allowed to play sound for this page.');
+});
+$('fsBtn').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+});
+
+// Keep the phone screen on. Browsers only allow this on https or localhost.
+let wake = null;
+async function requestWake() {
+  try { wake = await navigator.wakeLock.request('screen'); $('wakeBtn').style.color = 'var(--warn)'; }
+  catch { wake = null; }
+}
+$('wakeBtn').addEventListener('click', async () => {
+  if (!('wakeLock' in navigator) || !window.isSecureContext) {
+    alert('This browser can\'t keep the screen on for a plain http page. Instead, raise the screen timeout in the phone\'s Display settings, or turn on "Stay awake" in Developer options so it stays on while charging.');
+    return;
+  }
+  if (wake) { await wake.release(); wake = null; $('wakeBtn').style.color = ''; } else requestWake();
+});
+document.addEventListener('visibilitychange', () => { if (wake && document.visibilityState === 'visible') requestWake(); });
+
+// ---------- start ----------
+async function init() {
+  if (isLocal) {
+    // This PC, or a phone plugged in by USB (adb reverse makes it look local).
+    try {
+      const info = await (await fetch('/api/info')).json();
+      token = info.token;
+      if (info.host !== '127.0.0.1') {
+        $('devHow').innerHTML = '<p>To add a phone on the same Wi-Fi, open this on the phone and tap <b>Ask to connect</b>:</p>'
+          + info.urls.map((u) => `<code>${esc(u)}</code>`).join('')
+          + '<p>Requests show up here. Nothing can connect until you approve it.</p>';
+        $('devTile').hidden = false;
+        refreshDevices();
+        setInterval(refreshDevices, 2000);
+      }
+    } catch { /* still show stats */ }
+  } else if (!token) {
+    return showNeedToken();
+  }
+  $('app').hidden = false;
+  connect();
+}
+window.addEventListener('resize', drawSpark);
+init();
+</script>
+</body>
+</html>

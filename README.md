@@ -1,0 +1,83 @@
+# PhoneDeck
+
+Shows your PC's stats on an old phone, with media buttons. The phone uses its normal browser, so there's no app to install on it. The PC side runs on Node.js.
+
+**Shows:** clock, CPU (total and per core), NVIDIA GPU (use, temperature, memory), RAM, network up/down speeds with a 1-minute graph, free disk space, the 5 busiest apps, and the laptop battery.
+**Buttons:** previous / play-pause / next, volume down / mute / up, lock PC, keep screen on.
+
+There are two ways to connect. Pick one.
+
+## Option 1: USB (safest)
+
+Nothing on your network can reach PhoneDeck. Only the phone plugged into the PC can see it.
+
+One-time setup:
+1. Install Android's adb tool (from Google) on the PC:
+   ```powershell
+   winget install Google.PlatformTools
+   ```
+   Then close and reopen any open terminal windows.
+2. On the phone: Settings → About phone → tap **Build number** 7 times. Then go to Settings → Developer options and turn on **USB debugging**.
+
+Every time:
+1. Plug in the phone and double-click `start-usb.cmd`.
+2. The first time, the phone asks "Allow USB debugging?". Tick **Always allow from this computer** and tap Allow.
+3. When the window says "Phone connected by USB", open `http://127.0.0.1:8765/` in Chrome on the phone. Type the `http://` too. Wi-Fi does not matter in this mode.
+4. Keep this window open. Closing it disconnects the phone.
+
+You can unplug and replug the phone without restarting; it reconnects within a few seconds. On USB, the ☀ button can keep the phone's screen on.
+
+## Option 2: Wi-Fi, with approval
+
+Double-click `start.cmd`. The first time, Windows Firewall asks about Node.js: tick **Private networks** only and click Allow.
+
+1. On the phone (same Wi-Fi), open the address shown in the window, for example `http://192.168.1.5:8765/`.
+2. Type a name for the phone and tap **Ask to connect**. The phone shows a 4-digit code.
+3. On the PC, open `http://localhost:8765/`. The **Devices** panel shows the request. Check the code matches the phone's, then click **Approve**.
+
+The phone remembers its approval. In the Devices panel you can see which phones are connected now and click **Remove** to disconnect one. A removed phone has to ask again.
+
+Shared networks such as school or office Wi-Fi often block devices from talking to each other. If the phone can't load the page there, use USB.
+
+## Who can connect
+
+- **USB mode:** only the plugged-in phone. Apps on that phone could also reach it.
+- **Wi-Fi mode:** only phones you've approved. Each has its own secret key, which is stored only as a hash in `config.json`. Requests waiting for approval expire after 3 minutes. Up to 5 can wait at once, one per device.
+- Approving and removing phones only works from the PC itself.
+- A device that sends 10 wrong keys is blocked for 10 minutes.
+- The buttons can only press media keys and lock the screen. Nothing can run programs or read your files.
+- Wi-Fi mode uses plain http, so someone on the same network could watch the traffic. For anything sensitive, use USB.
+
+## Claude Code alerts
+
+When Claude Code stops to ask for your permission, PhoneDeck shows a flashing **Claude is waiting for you** banner with the tool Claude wants to use and the project name. The phone buzzes and beeps. Tap the screen once after opening the panel so the browser allows the sound.
+
+The alert only tells you; it can't answer. Allow or deny on the PC or in the Claude app. The banner clears by itself once you answer, and **Hide** dismisses it.
+
+How it works: hooks in your Claude Code user settings (`~/.claude/settings.json`) run `hooks/claude-alert.js`. That script sends a notice to PhoneDeck on this PC when a permission prompt appears, and a "clear" after the next tool runs, you send a message, or Claude stops. The hooks run in the background and do nothing when PhoneDeck isn't running.
+
+To turn the alerts off, delete the hook entries that run `claude-alert.js` from `~/.claude/settings.json`. The settings from before they were added are saved as `~/.claude/settings.json.bak-phonedeck`. If you move the PhoneDeck folder, the paths in those entries must be updated.
+
+## Settings (`config.json`, created on first run)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `port` | `8765` | Port the panel uses |
+| `host` | `0.0.0.0` | `0.0.0.0` allows Wi-Fi phones; `127.0.0.1` keeps it to this PC (and USB) |
+| `gpu` | `true` | Set to `false` to stop asking the NVIDIA card for stats, which lets it sleep and saves laptop battery |
+| `token` | random | The PC's own admin key. Never leaves this PC. |
+| `devices` | `[]` | Approved phones. Remove them in the Devices panel. |
+
+Restart PhoneDeck after editing.
+
+## Start with Windows (optional)
+
+Press Win+R, type `shell:startup`, and put a shortcut to `start-usb.cmd` (or `start.cmd`) in that folder.
+
+## Files
+
+- `server.js`: the web server, stats collection, device approval and USB forwarding
+- `public/index.html`: the panel, plus the phone's "Ask to connect" screen
+- `workers/stats.ps1`: reads network, battery and busiest apps
+- `workers/control.ps1`: presses the media keys
+- `hooks/claude-alert.js`: the Claude Code hook that reports permission prompts

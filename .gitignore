@@ -1,0 +1,8 @@
+# Private to this PC: admin key and approved phones
+config.json
+
+# Logs and editor clutter
+*.log
+node_modules/
+.DS_Store
+Thumbs.db

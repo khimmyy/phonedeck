@@ -1,0 +1,456 @@
+'use strict';
+// PhoneDeck: shows this PC's stats on a phone's browser over Wi-Fi.
+// Uses only Node.js built-ins plus two small PowerShell helper scripts.
+
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const readline = require('readline');
+const { spawn, execFile } = require('child_process');
+
+const ROOT = __dirname;
+const CONFIG_PATH = path.join(ROOT, 'config.json');
+
+// ---------- config ----------
+
+function makeToken() {
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alike characters
+  let t = '';
+  for (let i = 0; i < 10; i++) t += alphabet[crypto.randomInt(alphabet.length)];
+  return t;
+}
+
+function loadConfig() {
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { /* first run */ }
+  let changed = false;
+  if (!Number.isInteger(cfg.port)) { cfg.port = 8765; changed = true; }
+  if (typeof cfg.host !== 'string') { cfg.host = '0.0.0.0'; changed = true; }
+  if (typeof cfg.gpu !== 'boolean') { cfg.gpu = true; changed = true; }
+  if (typeof cfg.token !== 'string' || cfg.token.length < 8) { cfg.token = makeToken(); changed = true; }
+  if (changed) fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n');
+  if (process.env.PORT) cfg.port = Number(process.env.PORT);
+  if (process.env.HOST) cfg.host = process.env.HOST;
+  if (process.argv.includes('--local') || process.argv.includes('--usb')) cfg.host = '127.0.0.1'; // nothing on the network can connect
+  return cfg;
+}
+
+const cfg = loadConfig();
+
+// ---------- stats ----------
+
+const state = {
+  host: os.hostname(),
+  uptime: 0,
+  cpu: { model: (os.cpus()[0] || {}).model || 'CPU', total: 0, cores: [] },
+  mem: { total: os.totalmem(), used: 0 },
+  gpu: null,
+  disks: [],
+  net: { rx: 0, tx: 0 },
+  battery: null,
+  procs: [],
+  claude: null, // { message, project, at, answered? } from a permission prompt until someone taps Hide
+};
+
+const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+const round1 = (n) => Math.round(n * 10) / 10;
+
+let prevCpu = os.cpus();
+function sampleCpu() {
+  const cur = os.cpus();
+  const cores = cur.map((c, i) => {
+    const p = prevCpu[i];
+    if (!p) return 0;
+    const total = sum(c.times) - sum(p.times);
+    const idle = c.times.idle - p.times.idle;
+    return total > 0 ? Math.max(0, Math.min(100, (1 - idle / total) * 100)) : 0;
+  });
+  prevCpu = cur;
+  state.cpu.cores = cores.map(round1);
+  state.cpu.total = round1(cores.reduce((a, b) => a + b, 0) / (cores.length || 1));
+  state.mem = { total: os.totalmem(), used: os.totalmem() - os.freemem() };
+  state.uptime = Math.round(os.uptime());
+}
+
+function sampleDisks() {
+  const out = [];
+  for (let code = 67; code <= 90; code++) { // C: to Z:
+    const root = String.fromCharCode(code) + ':\\';
+    try {
+      if (!fs.existsSync(root)) continue;
+      const s = fs.statfsSync(root);
+      const total = s.blocks * s.bsize;
+      const free = s.bavail * s.bsize;
+      if (total > 0) out.push({ name: root.slice(0, 2), total, used: total - free });
+    } catch { /* empty card reader, etc. */ }
+  }
+  state.disks = out;
+}
+
+let gpuFails = 0;
+function sampleGpu() {
+  if (!cfg.gpu || gpuFails > 5) return;
+  execFile('nvidia-smi', [
+    '--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw',
+    '--format=csv,noheader,nounits',
+  ], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+    if (err) { gpuFails++; state.gpu = null; return; }
+    gpuFails = 0;
+    const f = String(stdout).split(/\r?\n/)[0].split(',').map((s) => s.trim());
+    const num = (s) => { const n = parseFloat(s); return Number.isFinite(n) ? n : null; };
+    state.gpu = {
+      name: f[0].replace(/^NVIDIA\s+/i, ''),
+      util: num(f[1]), temp: num(f[2]),
+      memUsed: num(f[3]), memTotal: num(f[4]), power: num(f[5]),
+    };
+  });
+}
+
+// Long-running PowerShell helper for network, battery and top processes.
+let prevNet = null;
+function startStatsWorker() {
+  const ps = spawn('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', path.join(ROOT, 'workers', 'stats.ps1'),
+  ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  ps.stdout.setEncoding('utf8');
+  readline.createInterface({ input: ps.stdout }).on('line', (line) => {
+    let d;
+    try { d = JSON.parse(line.replace(/^﻿/, '')); } catch { return; }
+    if (prevNet && d.ts > prevNet.ts) {
+      const dt = (d.ts - prevNet.ts) / 1000;
+      state.net = {
+        rx: Math.max(0, (d.rx - prevNet.rx) / dt),
+        tx: Math.max(0, (d.tx - prevNet.tx) / dt),
+      };
+    }
+    prevNet = d;
+    state.procs = Array.isArray(d.procs) ? d.procs : [];
+    state.battery = typeof d.bat === 'number' ? { pct: d.bat, ac: !!d.ac } : null;
+  });
+  ps.on('exit', () => setTimeout(startStatsWorker, 5000));
+}
+
+// Long-running PowerShell helper that presses media keys.
+const ACTIONS = new Set(['playpause', 'next', 'prev', 'volup', 'voldown', 'mute', 'lock']);
+let controlWorker = null;
+function startControlWorker() {
+  controlWorker = spawn('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', path.join(ROOT, 'workers', 'control.ps1'),
+  ], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  controlWorker.on('exit', () => { controlWorker = null; setTimeout(startControlWorker, 2000); });
+}
+
+// ---------- devices and security ----------
+//
+// Who may connect:
+// - This PC itself (and a phone plugged in by USB through `adb reverse`, which also arrives
+//   as 127.0.0.1) is the admin. It can read without a code and holds the admin token.
+// - Any other device must ask to connect, and you approve it on the PC. Each approved device
+//   gets its own token, so you can remove one device without affecting the others.
+
+if (!Array.isArray(cfg.devices)) cfg.devices = [];
+const saveConfig = () => {
+  const { port, host, gpu, token, devices } = cfg;
+  const onDisk = (() => { try { return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { return {}; } })();
+  // Keep whatever port/host the file had: env vars and --local only apply to this run.
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify({
+    port: onDisk.port ?? port, host: onDisk.host ?? host, gpu, token, devices,
+  }, null, 2) + '\n');
+};
+
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const randHex = (bytes) => crypto.randomBytes(bytes).toString('hex');
+const lastSeen = new Map(); // device id -> ms
+
+const pending = new Map(); // id -> { id, name, ip, code, hash, created, status }
+const PENDING_TTL = 3 * 60 * 1000;
+function prunePending() {
+  const now = Date.now();
+  for (const [id, p] of pending) if (now - p.created > PENDING_TTL + 60000) pending.delete(id);
+}
+
+const failures = new Map(); // ip -> { count, until }
+const isLoopback = (ip) => ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+
+function isBlocked(ip) {
+  const f = failures.get(ip);
+  return !!(f && f.until > Date.now());
+}
+function noteFailure(ip) {
+  const f = failures.get(ip) || { count: 0, until: 0 };
+  f.count++;
+  if (f.count >= 10) { f.until = Date.now() + 10 * 60 * 1000; f.count = 0; }
+  failures.set(ip, f);
+}
+function adminTokenOk(given) {
+  const a = Buffer.from(String(given || ''));
+  const b = Buffer.from(cfg.token);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function findDevice(given) {
+  if (!given) return null;
+  const h = sha256(given);
+  return cfg.devices.find((d) => d.hash === h) || null;
+}
+// Only accept Host headers that are an IP address or localhost (blocks DNS-rebinding tricks).
+const HOST_RE = /^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:.]+\])(:\d+)?$/i;
+
+function lanUrls() {
+  const urls = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === 'IPv4' && !a.internal) urls.push(`http://${a.address}:${cfg.port}/`);
+    }
+  }
+  return urls;
+}
+
+// ---------- HTTP ----------
+
+function sendJson(res, code, obj) {
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+function readJson(req, cb) {
+  let body = '';
+  req.on('data', (c) => { body += c; if (body.length > 2000) req.destroy(); });
+  req.on('end', () => { let v = {}; try { v = JSON.parse(body); } catch { /* empty */ } cb(v || {}); });
+}
+
+const clients = new Map(); // res -> device id (or 'admin')
+
+function dropDevice(id) {
+  for (const [res, who] of clients) if (who === id) { res.end(); clients.delete(res); }
+}
+
+function devicesView() {
+  prunePending();
+  const online = new Set(clients.values());
+  return {
+    pending: [...pending.values()].filter((p) => p.status === 'pending')
+      .map(({ id, name, ip, code, created }) => ({ id, name, ip: ip.replace(/^::ffff:/, ''), code, created })),
+    devices: cfg.devices.map(({ id, name, added }) => ({
+      id, name, added, lastSeen: lastSeen.get(id) || null, online: online.has(id),
+    })),
+  };
+}
+
+const server = http.createServer((req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (!HOST_RE.test(req.headers.host || '')) return sendJson(res, 421, { error: 'bad host' });
+
+  const url = new URL(req.url, 'http://local');
+  const ip = req.socket.remoteAddress;
+  const local = isLoopback(ip);
+
+  if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return fs.createReadStream(path.join(ROOT, 'public', 'index.html')).pipe(res);
+  }
+
+  if (!url.pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'not found' });
+  if (isBlocked(ip)) return sendJson(res, 429, { error: 'too many wrong codes, wait 10 minutes' });
+
+  // --- asking to connect (no token yet) ---
+  if (req.method === 'POST' && url.pathname === '/api/pair') {
+    return readJson(req, (b) => {
+      prunePending();
+      for (const [id, p] of pending) if (p.ip === ip && p.status === 'pending') pending.delete(id); // one request per device
+      if ([...pending.values()].filter((p) => p.status === 'pending').length >= 5) {
+        return sendJson(res, 429, { error: 'too many waiting requests, try again later' });
+      }
+      const name = String(b.name || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40) || 'Unnamed device';
+      const token = randHex(24);
+      const p = {
+        id: randHex(8), name, ip, hash: sha256(token), created: Date.now(), status: 'pending',
+        code: String(crypto.randomInt(1000, 10000)),
+      };
+      pending.set(p.id, p);
+      console.log(`  ${name} (${ip.replace(/^::ffff:/, '')}) asks to connect. Code ${p.code}. Approve it at http://localhost:${cfg.port}/`);
+      sendJson(res, 200, { id: p.id, token, code: p.code });
+    });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/pair/status') {
+    const p = pending.get(url.searchParams.get('id') || '');
+    if (!p || p.ip !== ip) return sendJson(res, 404, { status: 'unknown' });
+    const status = p.status === 'pending' && Date.now() - p.created > PENDING_TTL ? 'expired' : p.status;
+    return sendJson(res, 200, { status });
+  }
+
+  // --- everything else needs a token ---
+  const given = req.headers['x-token'] || url.searchParams.get('t');
+  const admin = local && (adminTokenOk(given) || req.method === 'GET'); // admin token is only honoured from this PC
+  const device = admin ? null : findDevice(given);
+  if (!admin && !device) {
+    if (!local) noteFailure(ip);
+    return sendJson(res, 401, { error: 'not approved' });
+  }
+  const who = admin ? 'admin' : device.id;
+  if (device) lastSeen.set(device.id, Date.now());
+
+  if (req.method === 'GET' && url.pathname === '/api/ping') return sendJson(res, 200, { ok: true, admin });
+
+  if (req.method === 'GET' && url.pathname === '/api/info') {
+    if (!admin) return sendJson(res, 403, { error: 'only from this PC' });
+    return sendJson(res, 200, { token: cfg.token, urls: lanUrls(), host: cfg.host });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/stream') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write(`retry: 3000\ndata: ${JSON.stringify(state)}\n\n`);
+    clients.set(res, who);
+    req.on('close', () => clients.delete(res));
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/control') {
+    return readJson(req, (b) => {
+      if (!ACTIONS.has(b.action)) return sendJson(res, 400, { error: 'unknown action' });
+      if (!controlWorker) return sendJson(res, 503, { error: 'control helper not running' });
+      controlWorker.stdin.write(b.action + '\n');
+      sendJson(res, 200, { ok: true, action: b.action });
+    });
+  }
+
+  // --- Claude Code alerts ---
+  // The Claude Code hook (hooks/claude-alert.js) runs on this PC and reports when Claude is
+  // waiting for a permission answer. This only shows an alert; nothing here can answer it.
+  if (req.method === 'POST' && url.pathname === '/api/claude') {
+    if (!admin) return sendJson(res, 403, { error: 'only from this PC' });
+    return readJson(req, (b) => {
+      if (b.event === 'notify') {
+        state.claude = {
+          message: String(b.message || 'Claude needs your permission').slice(0, 200),
+          project: String(b.project || '').slice(0, 80),
+          session: String(b.session || '').slice(0, 100),
+          at: Date.now(),
+        };
+        console.log(`  Claude is waiting: ${state.claude.message}${state.claude.project ? ' (' + state.claude.project + ')' : ''}`);
+      } else if (b.event === 'clear') {
+        // Keep it on screen until someone taps Hide, but mark it answered so reminders stop.
+        // Only the session that asked can mark it answered.
+        const c = state.claude;
+        if (c && !c.answered && (!c.session || c.session === String(b.session || ''))) c.answered = Date.now();
+      } else {
+        return sendJson(res, 400, { error: 'unknown event' });
+      }
+      sendJson(res, 200, { ok: true });
+    });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/claude/dismiss') {
+    state.claude = null; // any connected screen may hide the alert
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // --- managing devices: this PC only ---
+  if (url.pathname.startsWith('/api/devices')) {
+    if (!admin) return sendJson(res, 403, { error: 'only from this PC' });
+    if (req.method === 'GET' && url.pathname === '/api/devices') return sendJson(res, 200, devicesView());
+    if (req.method !== 'POST' || !adminTokenOk(given)) return sendJson(res, 403, { error: 'needs the admin token' });
+    return readJson(req, (b) => {
+      const id = String(b.id || '');
+      if (url.pathname === '/api/devices/approve' || url.pathname === '/api/devices/deny') {
+        const p = pending.get(id);
+        if (!p || p.status !== 'pending') return sendJson(res, 404, { error: 'no such request' });
+        if (Date.now() - p.created > PENDING_TTL) { p.status = 'expired'; return sendJson(res, 410, { error: 'request expired' }); }
+        if (url.pathname.endsWith('/approve')) {
+          p.status = 'approved';
+          cfg.devices.push({ id: p.id, name: p.name, hash: p.hash, added: new Date().toISOString() });
+          saveConfig();
+          console.log(`  Approved ${p.name}.`);
+        } else {
+          p.status = 'denied';
+          console.log(`  Denied ${p.name}.`);
+        }
+        return sendJson(res, 200, devicesView());
+      }
+      if (url.pathname === '/api/devices/remove') {
+        const before = cfg.devices.length;
+        cfg.devices = cfg.devices.filter((d) => d.id !== id);
+        if (cfg.devices.length === before) return sendJson(res, 404, { error: 'no such device' });
+        saveConfig();
+        dropDevice(id);
+        console.log('  Removed a device.');
+        return sendJson(res, 200, devicesView());
+      }
+      sendJson(res, 404, { error: 'not found' });
+    });
+  }
+
+  sendJson(res, 404, { error: 'not found' });
+});
+
+// ---------- USB mode ----------
+// With --usb, keep asking adb to forward the phone's localhost:PORT to this PC.
+// Repeating it every few seconds means unplugging and replugging just works.
+let usbState = '';
+// Find adb where winget installs it, so this works even in a window opened before the install.
+function findAdb() {
+  const winget = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet');
+  const candidates = [path.join(winget, 'Links', 'adb.exe')];
+  try {
+    for (const d of fs.readdirSync(path.join(winget, 'Packages'))) {
+      if (d.startsWith('Google.PlatformTools')) candidates.push(path.join(winget, 'Packages', d, 'platform-tools', 'adb.exe'));
+    }
+  } catch { /* winget not used */ }
+  candidates.push(path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk', 'platform-tools', 'adb.exe'));
+  return candidates.find((p) => fs.existsSync(p)) || 'adb';
+}
+const ADB = findAdb();
+function usbForward() {
+  execFile(ADB, ['reverse', `tcp:${cfg.port}`, `tcp:${cfg.port}`], { timeout: 5000, windowsHide: true }, (err, _out, errOut) => {
+    let next;
+    if (err && err.code === 'ENOENT') next = 'adb is not installed. Run: winget install Google.PlatformTools, then open a new window.';
+    else if (err) next = /unauthorized/i.test(String(errOut)) ? "Phone found. Tap Allow on the phone's USB debugging prompt."
+      : 'Waiting for the phone. Plug it in with USB debugging on.';
+    else next = `Phone connected by USB. In Chrome on the phone, open http://127.0.0.1:${cfg.port}/`;
+    if (next !== usbState) { usbState = next; console.log('  ' + next); }
+  });
+}
+
+// ---------- start ----------
+
+sampleCpu();
+sampleDisks();
+sampleGpu();
+startStatsWorker();
+startControlWorker();
+
+setInterval(() => {
+  sampleCpu();
+  const msg = `data: ${JSON.stringify(state)}\n\n`;
+  for (const c of clients.keys()) c.write(msg);
+}, 1000);
+setInterval(sampleDisks, 10000);
+setInterval(sampleGpu, 3000);
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.log('');
+    console.log(`  PhoneDeck is already running (port ${cfg.port} is in use).`);
+    console.log('  Use the window that is already open, or close it first and start again.');
+  } else {
+    console.log('  PhoneDeck could not start: ' + err.message);
+  }
+  process.exit(1);
+});
+
+server.listen(cfg.port, cfg.host, () => {
+  if (process.argv.includes('--usb')) { usbForward(); setInterval(usbForward, 4000); }
+  console.log('');
+  console.log('  PhoneDeck is running.');
+  console.log(`  On this PC:     http://localhost:${cfg.port}/`);
+  if (cfg.host === '0.0.0.0') {
+    console.log('  On your phone (same Wi-Fi), open one of these and tap Ask to connect:');
+    for (const u of lanUrls()) console.log('    ' + u);
+  } else {
+    console.log(`  Listening only on ${cfg.host}. Phones can connect only by USB (start-usb.cmd).`);
+  }
+  console.log('');
+  console.log('  Press Ctrl+C to stop.');
+});
