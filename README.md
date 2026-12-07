@@ -91,6 +91,7 @@ In the PC's **Settings** tile:
 - **Order:** on the PC page, drag any tile by its ⠿ handle (top right) to where you want it. You can also use ↑ ↓ in the Settings list. The phone gets the same order but can't be rearranged itself. Tick the tiles the phone should show.
 - **Size:** **Compact** fits more on a small screen. **Large** is for reading from across the desk. Size only changes the phone.
 - **Colour theme:** Default, OLED black, Ocean, Forest or Sunset. The theme applies to the PC page too, so you can see it.
+- **Full screen:** tap **⤢** on any tile, on the PC or the phone, to make it fill that screen; tap **✕** (or press Esc on the PC) to go back. Each screen remembers its own choice. From the PC you can also send a tile full screen to the phones with **Full-screen tile on the phone** in Settings. A new choice there replaces what the phone had, and the phone can still close it.
 - **Night mode:** dims the phone between two times you pick, for example 22:00 to 07:00, to a brightness you choose. It can also mute the beeps at night, so alerts only buzz. Alerts still show at full brightness. The phone uses its own clock, and night mode never dims the PC.
 
 ## Settings (`config.json`, created on first run)

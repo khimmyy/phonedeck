@@ -286,6 +286,44 @@
   section.wide.drop-before { box-shadow: 0 -4px 0 0 var(--cpu); }
   section.wide.drop-after { box-shadow: 0 4px 0 0 var(--cpu); }
 
+  /* Full-screen tile: the ⤢ button on any tile, on the PC or the phone */
+  .max-btn { position: absolute; top: 4px; right: 6px; z-index: 2; width: 30px; height: 26px; border-radius: 7px; border: 0;
+    background: transparent; color: var(--dim); font-size: 16px; line-height: 1; opacity: .55; cursor: pointer; touch-action: manipulation; }
+  .max-btn:hover { opacity: 1; background: var(--line); }
+  body:not(.viewer) .max-btn { right: 36px; } /* next to the PC's drag handle */
+  body.has-max { overflow: hidden; }
+  main > section.maxed { position: fixed; inset: 0; z-index: 900; margin: 0; border-radius: 0; border: 0; overflow: auto;
+    padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 16px max(20px, env(safe-area-inset-left));
+    display: flex; flex-direction: column; font-size: 18px; }
+  main > section.maxed .max-btn { opacity: 1; font-size: 22px; width: 44px; height: 40px; top: 10px; right: 12px; background: var(--line); }
+  main > section.maxed .drag-handle { display: none; }
+  main > section.maxed h2 { font-size: 14px; margin-bottom: 14px; }
+  main > section.maxed > :not(h2):not(.max-btn):not(.drag-handle) { flex: 1; }
+  .maxed .gauges { align-items: center; height: 100%; }
+  .maxed .gauge { max-width: none; }
+  .maxed .gauge svg { max-width: min(30vw, 60vh); }
+  .maxed .gauge .label { font-size: 22px; } .maxed .gauge .sub { font-size: 15px; }
+  .maxed .cores { height: auto; min-height: 50vh; }
+  .maxed .rates { gap: 40px; } .maxed .rate b { font-size: 9vmin; } .maxed .rate span { font-size: 15px; }
+  .maxed #spark { height: auto; min-height: 50vh; }
+  .maxed .row { font-size: 20px; } .maxed .bar { height: 12px; }
+  .maxed .procs .row, .maxed.procs .row { padding: 10px 0; }
+  .maxed .focus-top { flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .maxed #focusTime { font-size: 26vmin; }
+  .maxed #focusLabel { font-size: 20px; flex: none; }
+  .maxed #focusBar { height: 12px; flex: none; }
+  .maxed .sess { padding: 12px 0; } .maxed .sess .name { font-size: 24px; } .maxed .sess .sub, .maxed .sstate { font-size: 16px; }
+  .maxed .sdot { width: 16px; height: 16px; }
+  .maxed .rem { padding: 12px 0; } .maxed .rem .when { font-size: 22px; } .maxed .rem .what { font-size: 22px; }
+  .maxed .np { flex-direction: column; justify-content: center; text-align: center; gap: 20px; }
+  .maxed .np-art { width: min(50vw, 45vh); height: min(50vw, 45vh); font-size: 18vmin; border-radius: 16px; }
+  .maxed .np-info { width: min(640px, 100%); flex: none; }
+  .maxed .np-title { font-size: 6vmin; white-space: normal; } .maxed .np-artist { font-size: 4vmin; white-space: normal; }
+  .maxed .np-sub { font-size: 16px; } .maxed .np-bar { height: 8px; } .maxed .np-time { font-size: 15px; }
+  .maxed .np-btns { display: flex; } .maxed .np-btns button { height: 60px; font-size: 26px; }
+  .maxed .controls button { height: 18vh; font-size: 9vmin; }
+  @media (orientation: landscape) { .maxed .np { flex-direction: row; text-align: left; } }
+
   /* Night mode: a black layer over the page; alerts sit above it at full brightness */
   #nightDim { position: fixed; inset: 0; z-index: 990; background: #000; pointer-events: none; opacity: 0; transition: opacity 3s; }
   [hidden] { display: none !important; }
@@ -378,6 +416,12 @@
         <button data-style="compact">Compact</button><button data-style="normal">Normal</button><button data-style="large">Large</button>
       </div>
       <div class="swatches" id="setTheme"></div>
+      <div class="setrow" style="margin-bottom:10px">
+        <label>Full-screen tile on the phone
+          <select id="setMax" style="padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:14px"></select>
+        </label>
+      </div>
+      <p>Anyone can also tap ⤢ on a tile to make it full screen on their own screen, and tap it again to go back.</p>
       <h3>Night mode</h3>
       <div class="setrow">
         <label><input type="checkbox" id="nightOn"> Dim the phone from</label>
@@ -1031,6 +1075,8 @@ function applyUi(next) {
   document.querySelectorAll('[data-tile]').forEach((t) => { t.hidden = ui.phone[t.dataset.tile] === false; });
   document.querySelectorAll('.mediakey').forEach((b) => { b.hidden = ui.phone.media === false; });
   applyNight();
+  followPcMax();
+  applyMax();
 }
 function renderSettings() {
   const order = ui.order || [];
@@ -1050,6 +1096,8 @@ function renderSettings() {
     $('nightLevel').value = n.level || 25; $('nightMute').checked = n.mute !== false;
   }
   $('nightLevelV').textContent = $('nightLevel').value + '%';
+  $('setMax').innerHTML = '<option value="">None (all tiles)</option>' + (ui.order || [])
+    .map((k) => `<option value="${k}" ${ui.maxTile === k ? 'selected' : ''}>${esc((TILE_NAMES[k] || k).replace(/ \(.*\)$/, ''))}</option>`).join('');
 }
 async function saveSettings(body, undo) {
   try {
@@ -1064,6 +1112,7 @@ document.addEventListener('change', (e) => {
     const k = cb.dataset.set;
     return saveSettings(k in ui.phone ? { phone: { [k]: cb.checked } } : { [k]: cb.checked }, () => { cb.checked = !cb.checked; });
   }
+  if (e.target.id === 'setMax') return saveSettings({ maxTile: e.target.value });
   if (['nightOn', 'nightFrom', 'nightTo', 'nightLevel', 'nightMute'].includes(e.target.id)) {
     saveSettings({ night: {
       on: $('nightOn').checked, from: $('nightFrom').value, to: $('nightTo').value,
@@ -1115,6 +1164,45 @@ function setupDrag() {
   document.addEventListener('mouseup', () => document.querySelectorAll('main > section[draggable=true]').forEach((t) => {
     if (!t.classList.contains('dragging')) t.draggable = false;
   }));
+}
+// ---------- full-screen tile ----------
+// Each screen chooses for itself with the ⤢ button (remembered on that device). The PC can also
+// send a tile full screen to the phones from Settings; a new choice there replaces the phone's own.
+let maxKey = localStorage.getItem('pdMax') || '', maxSeenAt = Number(localStorage.getItem('pdMaxAt')) || 0;
+function applyMax() {
+  let on = null;
+  document.querySelectorAll('main > section').forEach((t) => {
+    const yes = !!maxKey && tileKey(t) === maxKey && !t.hidden;
+    t.classList.toggle('maxed', yes);
+    const b = t.querySelector('.max-btn');
+    if (b) { b.textContent = yes ? '✕' : '⤢'; b.title = yes ? 'Back to all tiles' : 'Full screen'; b.setAttribute('aria-label', b.title); }
+    if (yes) on = t;
+  });
+  document.body.classList.toggle('has-max', !!on);
+  if (on) on.scrollTop = 0;
+  requestAnimationFrame(drawSpark);
+}
+function setMax(key) {
+  maxKey = key;
+  localStorage.setItem('pdMax', key);
+  applyMax();
+}
+function setupMax() {
+  document.querySelectorAll('main > section').forEach((t) => {
+    if (!tileKey(t) || t.querySelector('.max-btn')) return;
+    const b = document.createElement('button');
+    b.className = 'max-btn';
+    b.addEventListener('click', () => setMax(maxKey === tileKey(t) ? '' : tileKey(t)));
+    t.prepend(b);
+  });
+  applyMax();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && maxKey) setMax(''); });
+function followPcMax() { // phones: take the PC's choice when it is new
+  if (isAdmin || !ui.maxAt || ui.maxAt === maxSeenAt) return;
+  maxSeenAt = ui.maxAt;
+  localStorage.setItem('pdMaxAt', String(maxSeenAt));
+  setMax(ui.maxTile || '');
 }
 $('nightLevel').addEventListener('input', () => { $('nightLevelV').textContent = $('nightLevel').value + '%'; });
 document.addEventListener('click', (e) => {
@@ -1320,6 +1408,7 @@ async function init() {
   }
   document.body.classList.toggle('viewer', !isAdmin);
   if (isAdmin) setupDrag();
+  setupMax();
   $('app').hidden = false;
   connect();
 }

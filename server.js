@@ -232,6 +232,8 @@ cfg.ui.order = cleanOrder(cfg.ui.order);
 if (!STYLES.includes(cfg.ui.style)) cfg.ui.style = 'normal';
 if (!THEMES.includes(cfg.ui.theme)) cfg.ui.theme = 'default';
 cfg.ui.night = cleanNight(cfg.ui.night);
+// A tile the PC puts full screen on the phones ('' = none). Phones can still change it for themselves.
+if (!PHONE_TILES.includes(cfg.ui.maxTile)) cfg.ui.maxTile = '';
 state.ui = cfg.ui;
 Object.assign(state.focus, { focusMin: cfg.ui.focusMin, breakMin: cfg.ui.breakMin });
 const saveConfig = () => {
@@ -528,6 +530,10 @@ function handle(req, res, viewOnly) {
       if (STYLES.includes(b.style)) cfg.ui.style = b.style;
       if (THEMES.includes(b.theme)) cfg.ui.theme = b.theme;
       if (b.night) cfg.ui.night = cleanNight(b.night, cfg.ui.night);
+      if (typeof b.maxTile === 'string' && (b.maxTile === '' || PHONE_TILES.includes(b.maxTile))) {
+        cfg.ui.maxTile = b.maxTile;
+        cfg.ui.maxAt = Date.now(); // so a phone knows this is a new request, even for the same tile
+      }
       saveConfig();
       sendJson(res, 200, { ok: true, ui: cfg.ui });
     });
