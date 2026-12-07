@@ -56,6 +56,7 @@ const state = {
   ringing: [], // reminders that are due, until someone taps Hide: { id, text, due }
   sessions: [], // Claude Code sessions: { id, project, status, started, finished?, tool, updated }
   focus: { phase: 'idle', focusMin: 25, breakMin: 5, done: 0, day: '' }, // focus timer, see below
+  media: null, // now playing: { title, artist, album, app, status, pos, dur, upd, artId }
   now: 0, // this PC's clock, so screens can count down even if their clock is off
 };
 
@@ -141,6 +142,46 @@ function startStatsWorker() {
 // Long-running PowerShell helper that presses media keys.
 const ACTIONS = new Set(['playpause', 'next', 'prev', 'volup', 'voldown', 'mute', 'lock']);
 let controlWorker = null;
+// ---------- now playing ----------
+// workers/media.ps1 reads what Windows shows in its media flyout. Album art is kept here and
+// served from /api/media/art, so the 1-second stats stream stays small.
+let mediaArt = null; // { id, type, buf }
+function appName(aumid) {
+  const a = String(aumid || '');
+  const known = [[/spotify/i, 'Spotify'], [/msedge/i, 'Edge'], [/chrome/i, 'Chrome'], [/brave/i, 'Brave'], [/firefox/i, 'Firefox'],
+    [/opera/i, 'Opera'], [/ZuneMusic|Media\.Player/i, 'Media Player'], [/ZuneVideo/i, 'Films & TV'], [/vlc/i, 'VLC'],
+    [/AppleMusic|iTunes/i, 'Apple Music'], [/YouTubeMusic/i, 'YouTube Music']];
+  for (const [re, name] of known) if (re.test(a)) return name;
+  return a.split('!')[0].replace(/_[a-z0-9]{10,}$/i, '').replace(/\.exe$/i, '').split(/[\\/.]/).pop().slice(0, 40);
+}
+function startMediaWorker() {
+  const ps = spawn('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', path.join(ROOT, 'workers', 'media.ps1'),
+  ], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  ps.stdout.setEncoding('utf8');
+  readline.createInterface({ input: ps.stdout, crlfDelay: Infinity }).on('line', (line) => {
+    let d;
+    try { d = JSON.parse(line.replace(/^﻿/, '')); } catch { return; }
+    if (d.none || !d.title) { state.media = null; return; }
+    if (d.newTrack) mediaArt = null;
+    { // the picture can come with the track or a few seconds later
+      if (d.art) {
+        const buf = Buffer.from(d.art, 'base64');
+        const type = buf[0] === 0x89 ? 'image/png' : buf[0] === 0xff ? 'image/jpeg' : buf.slice(8, 12).toString() === 'WEBP' ? 'image/webp' : null;
+        if (type) mediaArt = { id: randHex(4), type, buf };
+      }
+    }
+    const str = (v, n) => String(v || '').slice(0, n);
+    state.media = {
+      title: str(d.title, 150), artist: str(d.artist, 120), album: str(d.album, 120), app: appName(d.app),
+      status: str(d.status, 20), pos: Number(d.pos) || 0, dur: Number(d.dur) || 0, upd: Number(d.upd) || Date.now(),
+      artId: mediaArt ? mediaArt.id : null,
+    };
+  });
+  ps.on('exit', (code) => setTimeout(startMediaWorker, code === 1 ? 60000 : 5000));
+}
+
 function startControlWorker() {
   controlWorker = spawn('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -159,7 +200,7 @@ function startControlWorker() {
 
 if (!Array.isArray(cfg.devices)) cfg.devices = [];
 // What the phones show, chosen on the PC in the Settings tile.
-const PHONE_TILES = ['claude', 'focus', 'reminders', 'gauges', 'cores', 'network', 'disks', 'procs', 'media'];
+const PHONE_TILES = ['claude', 'focus', 'reminders', 'gauges', 'cores', 'network', 'disks', 'procs', 'nowplaying', 'media'];
 cfg.ui = cfg.ui && typeof cfg.ui === 'object' ? cfg.ui : {};
 cfg.ui.phone = Object.fromEntries(PHONE_TILES.map((k) => [k, typeof (cfg.ui.phone || {})[k] === 'boolean' ? cfg.ui.phone[k] : true]));
 if (typeof cfg.ui.sound !== 'boolean') cfg.ui.sound = true;
@@ -169,7 +210,7 @@ if (!(cfg.ui.breakMin >= 1 && cfg.ui.breakMin <= 60)) cfg.ui.breakMin = 5;
 // The phone's look: tile order, size style, colour theme and night dimming.
 const STYLES = ['compact', 'normal', 'large'];
 const THEMES = ['default', 'oled', 'ocean', 'forest', 'sunset'];
-const DEFAULT_ORDER = ['gauges', 'claude', 'focus', 'cores', 'network', 'disks', 'procs', 'reminders', 'media'];
+const DEFAULT_ORDER = ['gauges', 'claude', 'focus', 'cores', 'network', 'disks', 'procs', 'reminders', 'nowplaying', 'media'];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 function cleanOrder(list) { // every tile exactly once; unknown names dropped, missing ones added at the end
   const seen = new Set((Array.isArray(list) ? list : []).filter((k) => PHONE_TILES.includes(k)));
@@ -505,6 +546,12 @@ function handle(req, res, viewOnly) {
     return;
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/media/art') {
+    if (!mediaArt) return sendJson(res, 404, { error: 'no picture' });
+    res.writeHead(200, { 'Content-Type': mediaArt.type, 'Cache-Control': 'private, max-age=86400', 'Content-Length': mediaArt.buf.length });
+    return res.end(mediaArt.buf);
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/control') {
     return readJson(req, (b) => {
       if (!ACTIONS.has(b.action)) return sendJson(res, 400, { error: 'unknown action' });
@@ -667,6 +714,7 @@ sampleDisks();
 sampleGpu();
 startStatsWorker();
 startControlWorker();
+startMediaWorker();
 
 setInterval(() => {
   sampleCpu();

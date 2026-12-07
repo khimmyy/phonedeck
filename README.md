@@ -81,6 +81,10 @@ On the PC, in the **Reminders** tile, write what to remember, pick a time (or ta
 
 When one is due, every open panel shows a full-screen blue **Reminder** card. The phone buzzes and beeps every 20 seconds for up to 15 minutes, until you tap **Hide**, or **Snooze 10 min** on the PC. The PC keeps the list in `reminders.json`, so reminders ring even if the phone's browser was asleep when you set them. A reminder that came due while PhoneDeck was off rings once when it starts again. PhoneDeck has to be running for them to ring.
 
+## Now playing
+
+The **Now playing** tile shows what Windows is playing: Spotify, a browser tab (YouTube and others), Media Player, or any app that appears in the Windows media flyout. It shows the album art, title, artist, album, app and a progress bar. The ⏮ ⏯ ⏭ buttons in the tile press the PC's media keys. Phones get them only if **Media** is ticked in Settings. Some players don't report the track length or a picture; the tile then leaves those out. Nothing leaves the PC: the picture comes from Windows and is served only to approved screens.
+
 ## Phone look and night mode
 
 In the PC's **Settings** tile:
@@ -112,5 +116,6 @@ Press Win+R, type `shell:startup`, and put a shortcut to `start-usb.cmd` (or `st
 - `public/index.html`: the panel, plus the phone's "Ask to connect" screen
 - `workers/stats.ps1`: reads network, battery and busiest apps
 - `workers/control.ps1`: presses the media keys
+- `workers/media.ps1`: reads what Windows is playing, for the Now playing tile
 - `hooks/claude-alert.js`: the Claude Code hook that reports permission prompts
 - `reminders.json`: your reminders (created when you add one; not in git)

@@ -253,6 +253,28 @@
   html[data-style=large] .sess .name, html[data-style=large] .rem .what { font-size: 18px; }
   html[data-style=large] .sess .sub, html[data-style=large] .sstate { font-size: 14px; }
 
+  /* Now playing */
+  .np { display: flex; gap: 14px; align-items: center; }
+  .np-art { width: 96px; height: 96px; flex: none; border-radius: 10px; background: var(--line); overflow: hidden;
+    display: grid; place-items: center; font-size: 38px; color: var(--dim); }
+  .np-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .np-info { flex: 1; min-width: 0; }
+  .np-title { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .np-artist { color: var(--text); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .np-sub { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .np-bar { margin: 8px 0 2px; height: 5px; }
+  .np-bar i { background: var(--rx); }
+  .np-time { color: var(--dim); font-size: 12px; display: flex; justify-content: space-between; }
+  .np-btns { display: flex; gap: 6px; margin-top: 8px; }
+  .np-btns button { flex: 1; height: 38px; font-size: 17px; background: #1b2230; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; touch-action: manipulation; }
+  .np-btns button:active { background: #263044; }
+  html[data-style=large] .np-art { width: 140px; height: 140px; }
+  html[data-style=large] .np-title { font-size: 22px; }
+  html[data-style=large] .np-artist { font-size: 18px; }
+  html[data-style=compact] .np-art { width: 64px; height: 64px; font-size: 26px; }
+  html[data-style=compact] .np-btns { display: none; }
+
   /* Dragging tiles to reorder them (PC only) */
   main > section { position: relative; }
   .drag-handle { position: absolute; top: 6px; right: 8px; z-index: 2; padding: 2px 6px; border-radius: 6px; font-size: 16px;
@@ -450,6 +472,26 @@
       <div id="remList"><div class="empty">No reminders yet.</div></div>
     </section>
 
+    <section class="tile" data-tile="nowplaying">
+      <h2>Now playing</h2>
+      <div class="np" id="npBox" hidden>
+        <div class="np-art"><img id="npImg" alt="" hidden><span id="npNoArt">♪</span></div>
+        <div class="np-info">
+          <div class="np-title" id="npTitle"></div>
+          <div class="np-artist" id="npArtist"></div>
+          <div class="np-sub" id="npSub"></div>
+          <div class="bar np-bar" id="npBar"><i style="width:0%"></i></div>
+          <div class="np-time num" id="npTime"><span></span><span></span></div>
+          <div class="np-btns">
+            <button class="mediakey" data-a="prev" aria-label="Previous">⏮</button>
+            <button class="mediakey" data-a="playpause" aria-label="Play or pause" id="npPlay">⏯</button>
+            <button class="mediakey" data-a="next" aria-label="Next">⏭</button>
+          </div>
+        </div>
+      </div>
+      <div class="empty" id="npNone">Nothing is playing on the PC.</div>
+    </section>
+
     <section class="tile wide" data-key="media">
       <h2>Media</h2>
       <div class="controls">
@@ -587,6 +629,7 @@ function render(s) {
   renderRinging(s.ringing || []);
   if (s.now) skew = s.now - Date.now();
   renderSessions(s.sessions || []);
+  renderMedia(s.media);
   applyUi(s.ui);
   if (s.focus) renderFocus(s.focus);
   $('battery').textContent = s.battery ? `${s.battery.ac ? '⚡' : '🔋'} ${s.battery.pct}%` : '';
@@ -821,6 +864,36 @@ function renderSessions(list) {
   }).join('');
 }
 
+// ---------- now playing ----------
+// What Windows is playing (Spotify, a browser tab, Media Player...). The PC sends where the track
+// was at a moment; while it plays, the bar moves on from there by itself.
+let npArtId = null;
+function fmtTrack(sec) { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), x = sec % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
+function renderMedia(m) {
+  $('npBox').hidden = !m; $('npNone').hidden = !!m;
+  if (!m) return;
+  $('npTitle').textContent = m.title;
+  $('npArtist').textContent = m.artist || '';
+  const playing = m.status === 'Playing';
+  $('npSub').textContent = [m.album, m.app, playing ? '' : (m.status === 'Paused' ? 'Paused' : m.status)].filter(Boolean).join(' · ');
+  $('npPlay').textContent = playing ? '⏸' : '▶';
+  if (m.artId !== npArtId) {
+    npArtId = m.artId;
+    $('npImg').hidden = !m.artId; $('npNoArt').hidden = !!m.artId;
+    if (m.artId) $('npImg').src = '/api/media/art?v=' + m.artId + (token ? '&t=' + encodeURIComponent(token) : '');
+  }
+  const hasTime = m.dur > 0;
+  $('npBar').hidden = !hasTime; $('npTime').hidden = !hasTime;
+  if (hasTime) {
+    const pos = Math.min(m.dur, m.pos + (playing ? (pcNow() - m.upd) / 1000 : 0));
+    $('npBar').firstElementChild.style.width = (pos / m.dur * 100).toFixed(1) + '%';
+    const [a, b] = $('npTime').children;
+    a.textContent = fmtTrack(pos); b.textContent = fmtTrack(m.dur);
+  }
+}
+$('npImg').addEventListener('error', () => { $('npImg').hidden = true; $('npNoArt').hidden = false; });
+
 // ---------- focus timer ----------
 // The PC runs the timer and is where it is started and set. Phones show the countdown and the
 // ring card, which on a phone has just an OK button.
@@ -919,7 +992,7 @@ $('focusAlertAlt').addEventListener('click', () => focusAnswer(false));
 let isAdmin = false, ui = { phone: {}, sound: true, chime: true }, uiKey = '';
 const TILE_NAMES = {
   gauges: 'CPU / GPU / RAM', claude: 'Claude Code', focus: 'Focus timer', cores: 'CPU cores', network: 'Network',
-  disks: 'Disks', procs: 'Busiest apps', reminders: 'Reminders', media: 'Media (ticked: the phone may press the keys)',
+  disks: 'Disks', procs: 'Busiest apps', reminders: 'Reminders', nowplaying: 'Now playing', media: 'Media (ticked: the phone may press the keys)',
 };
 const THEME_LIST = [ // name, then three of its colours for the swatch
   ['default', 'Default', '#4fd1c5', '#7ee081', '#a78bfa'], ['oled', 'OLED black', '#000', '#4fd1c5', '#a78bfa'],
