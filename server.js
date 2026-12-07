@@ -158,12 +158,22 @@ function startControlWorker() {
 //   gets its own token, so you can remove one device without affecting the others.
 
 if (!Array.isArray(cfg.devices)) cfg.devices = [];
+// What the phones show, chosen on the PC in the Settings tile.
+const PHONE_TILES = ['claude', 'focus', 'reminders', 'gauges', 'cores', 'network', 'disks', 'procs', 'media'];
+cfg.ui = cfg.ui && typeof cfg.ui === 'object' ? cfg.ui : {};
+cfg.ui.phone = Object.fromEntries(PHONE_TILES.map((k) => [k, typeof (cfg.ui.phone || {})[k] === 'boolean' ? cfg.ui.phone[k] : true]));
+if (typeof cfg.ui.sound !== 'boolean') cfg.ui.sound = true;
+if (typeof cfg.ui.chime !== 'boolean') cfg.ui.chime = true;
+if (!(cfg.ui.focusMin >= 1 && cfg.ui.focusMin <= 180)) cfg.ui.focusMin = 25;
+if (!(cfg.ui.breakMin >= 1 && cfg.ui.breakMin <= 60)) cfg.ui.breakMin = 5;
+state.ui = cfg.ui;
+Object.assign(state.focus, { focusMin: cfg.ui.focusMin, breakMin: cfg.ui.breakMin });
 const saveConfig = () => {
-  const { port, host, gpu, token, devices } = cfg;
+  const { port, host, gpu, token, devices, ui } = cfg;
   const onDisk = (() => { try { return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { return {}; } })();
   // Keep whatever port/host the file had: env vars and --local only apply to this run.
   fs.writeFileSync(CONFIG_PATH, JSON.stringify({
-    port: onDisk.port ?? port, host: onDisk.host ?? host, gpu, token, devices,
+    port: onDisk.port ?? port, host: onDisk.host ?? host, gpu, token, devices, ui,
   }, null, 2) + '\n');
 };
 
@@ -280,6 +290,10 @@ function focusAction(b) {
     case 'start':
       f.focusMin = mins(b.focus, 1, 180, f.focusMin);
       f.breakMin = mins(b.brk, 1, 60, f.breakMin);
+      if (cfg.ui.focusMin !== f.focusMin || cfg.ui.breakMin !== f.breakMin) { // remember the length for next time
+        Object.assign(cfg.ui, { focusMin: f.focusMin, breakMin: f.breakMin });
+        saveConfig();
+      }
       Object.assign(f, { phase: 'focus', endsAt: now + f.focusMin * 60000, total: f.focusMin * 60000, left: undefined, alert: null });
       break;
     case 'pause':
@@ -377,14 +391,16 @@ function devicesView() {
   };
 }
 
-const server = http.createServer((req, res) => {
+// viewOnly: the request came in on the USB phone's port (see USB mode below). It can look,
+// hide alerts and (if allowed in Settings) use the media keys, but never change anything.
+function handle(req, res, viewOnly) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (!HOST_RE.test(req.headers.host || '')) return sendJson(res, 421, { error: 'bad host' });
 
   const url = new URL(req.url, 'http://local');
   const ip = req.socket.remoteAddress;
-  const local = isLoopback(ip);
+  const local = !viewOnly && isLoopback(ip);
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -423,7 +439,7 @@ const server = http.createServer((req, res) => {
   // --- everything else needs a token ---
   const given = req.headers['x-token'] || url.searchParams.get('t');
   const admin = local && (adminTokenOk(given) || req.method === 'GET'); // admin token is only honoured from this PC
-  const device = admin ? null : findDevice(given);
+  const device = admin ? null : viewOnly ? USB_PHONE : findDevice(given);
   if (!admin && !device) {
     if (!local) noteFailure(ip);
     return sendJson(res, 401, { error: 'not approved' });
@@ -432,6 +448,20 @@ const server = http.createServer((req, res) => {
   if (device) lastSeen.set(device.id, Date.now());
 
   if (req.method === 'GET' && url.pathname === '/api/ping') return sendJson(res, 200, { ok: true, admin });
+  // Changes are made on the PC; phones only look. These are the few things a phone may do.
+  const pcOnly = () => sendJson(res, 403, { error: 'manage this on the PC' });
+
+  if (req.method === 'POST' && url.pathname === '/api/settings') {
+    if (!admin) return pcOnly();
+    return readJson(req, (b) => {
+      const p = b.phone || {};
+      for (const k of Object.keys(cfg.ui.phone)) if (typeof p[k] === 'boolean') cfg.ui.phone[k] = p[k];
+      if (typeof b.sound === 'boolean') cfg.ui.sound = b.sound;
+      if (typeof b.chime === 'boolean') cfg.ui.chime = b.chime;
+      saveConfig();
+      sendJson(res, 200, { ok: true, ui: cfg.ui });
+    });
+  }
 
   if (req.method === 'GET' && url.pathname === '/api/info') {
     if (!admin) return sendJson(res, 403, { error: 'only from this PC' });
@@ -449,6 +479,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/control') {
     return readJson(req, (b) => {
       if (!ACTIONS.has(b.action)) return sendJson(res, 400, { error: 'unknown action' });
+      if (!admin && !cfg.ui.phone.media) return pcOnly();
       if (!controlWorker) return sendJson(res, 503, { error: 'control helper not running' });
       controlWorker.stdin.write(b.action + '\n');
       sendJson(res, 200, { ok: true, action: b.action });
@@ -489,6 +520,7 @@ const server = http.createServer((req, res) => {
   // --- focus timer: any approved device ---
   if (req.method === 'POST' && url.pathname === '/api/focus') {
     return readJson(req, (b) => {
+      if (!admin && b.action !== 'ack') return pcOnly();
       if (!focusAction(b)) return sendJson(res, 400, { error: 'unknown action' });
       sendJson(res, 200, { ok: true, focus: state.focus });
     });
@@ -497,6 +529,7 @@ const server = http.createServer((req, res) => {
   // --- reminders: any approved device ---
   if (req.method === 'POST' && url.pathname.startsWith('/api/reminders')) {
     return readJson(req, (b) => {
+      if (!admin && url.pathname !== '/api/reminders/dismiss') return pcOnly();
       if (url.pathname === '/api/reminders') {
         const text = String(b.text || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120);
         const due = Number(b.due);
@@ -562,9 +595,15 @@ const server = http.createServer((req, res) => {
   }
 
   sendJson(res, 404, { error: 'not found' });
-});
+}
+const server = http.createServer((req, res) => handle(req, res, false));
 
 // ---------- USB mode ----------
+// The phone's 127.0.0.1:PORT is forwarded to VIEW_PORT on this PC, not to PORT. Both arrive as
+// 127.0.0.1, so a separate port is how PhoneDeck tells the USB phone (view only) from this PC.
+const VIEW_PORT = Number(process.env.VIEW_PORT) || cfg.port + 1;
+const USB_PHONE = { id: 'usb', name: 'Phone (USB)' };
+const viewServer = http.createServer((req, res) => handle(req, res, true));
 // With --usb, keep asking adb to forward the phone's localhost:PORT to this PC.
 // Repeating it every few seconds means unplugging and replugging just works.
 let usbState = '';
@@ -582,7 +621,7 @@ function findAdb() {
 }
 const ADB = findAdb();
 function usbForward() {
-  execFile(ADB, ['reverse', `tcp:${cfg.port}`, `tcp:${cfg.port}`], { timeout: 5000, windowsHide: true }, (err, _out, errOut) => {
+  execFile(ADB, ['reverse', `tcp:${cfg.port}`, `tcp:${VIEW_PORT}`], { timeout: 5000, windowsHide: true }, (err, _out, errOut) => {
     let next;
     if (err && err.code === 'ENOENT') next = 'adb is not installed. Run: winget install Google.PlatformTools, then open a new window.';
     else if (err) next = /unauthorized/i.test(String(errOut)) ? "Phone found. Tap Allow on the phone's USB debugging prompt."
@@ -624,7 +663,11 @@ server.on('error', (err) => {
 });
 
 server.listen(cfg.port, cfg.host, () => {
-  if (process.argv.includes('--usb')) { usbForward(); setInterval(usbForward, 4000); }
+  const usb = process.argv.includes('--usb');
+  if (usb || process.argv.includes('--local')) { // --local also opens it, for testing the phone view on this PC
+    viewServer.on('error', (err) => { console.log(`  The USB phone port ${VIEW_PORT} is not free (${err.code}). Close what uses it and restart.`); });
+    viewServer.listen(VIEW_PORT, '127.0.0.1', () => { if (usb) { usbForward(); setInterval(usbForward, 4000); } });
+  }
   console.log('');
   console.log('  PhoneDeck is running.');
   console.log(`  On this PC:     http://localhost:${cfg.port}/`);

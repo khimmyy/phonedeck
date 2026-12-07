@@ -188,6 +188,19 @@
   .focus-ring .ghost { font-size: 17px; padding: 14px; color: var(--text); }
   @keyframes flashPurple { 50% { background: rgba(40, 22, 72, .94); } }
   @media (prefers-reduced-motion: reduce) { .claude-overlay.focus-ring, .sdot.working { animation: none; } }
+  /* PC manages, phones only look */
+  body.viewer .pc-only { display: none !important; }
+  body.viewer .claude-card .btns { grid-template-columns: 1fr; }
+  .focus-custom { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 13px; margin-bottom: 8px; }
+  .focus-custom input { width: 58px; padding: 7px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+    color: var(--text); font-size: 15px; text-align: center; }
+  .setgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin-bottom: 10px; }
+  .setgrid label, .setrow label { display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; }
+  .setgrid input, .setrow input { width: 18px; height: 18px; accent-color: var(--cpu); }
+  .settings h3 { margin: 4px 0 4px; font-size: 13px; color: var(--text); font-weight: 600; }
+  .settings p { margin: 0 0 6px; color: var(--dim); font-size: 12px; }
+  .setrow { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  #setMsg { color: var(--gpu); font-size: 12px; min-height: 1.2em; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -239,7 +252,7 @@
       <div class="msg2" id="remText"></div>
       <div class="sub" id="remSub"></div>
       <div class="btns">
-        <button class="ghost" id="remSnooze">Snooze 10 min</button>
+        <button class="ghost pc-only" id="remSnooze">Snooze 10 min</button>
         <button class="cta" id="remDismiss">Hide</button>
       </div>
     </div>
@@ -252,7 +265,7 @@
       <div class="msg2" id="focusAlertText"></div>
       <div class="sub" id="focusAlertSub"></div>
       <div class="btns">
-        <button class="ghost" id="focusAlertAlt"></button>
+        <button class="ghost pc-only" id="focusAlertAlt"></button>
         <button class="cta" id="focusAlertMain"></button>
       </div>
     </div>
@@ -266,7 +279,30 @@
       <div id="devHow" class="banner" style="margin:10px 0 0"></div>
     </section>
 
-    <section class="tile wide">
+    <section class="tile wide settings pc-only" id="setTile">
+      <h2>Settings</h2>
+      <h3>What the phone shows</h3>
+      <p>Phones only display. Reminders, the focus timer and these settings are managed here on the PC.</p>
+      <div class="setgrid" id="setTiles">
+        <label><input type="checkbox" data-set="claude"> Claude Code</label>
+        <label><input type="checkbox" data-set="focus"> Focus timer</label>
+        <label><input type="checkbox" data-set="reminders"> Reminders</label>
+        <label><input type="checkbox" data-set="gauges"> CPU / GPU / RAM</label>
+        <label><input type="checkbox" data-set="cores"> CPU cores</label>
+        <label><input type="checkbox" data-set="network"> Network</label>
+        <label><input type="checkbox" data-set="disks"> Disks</label>
+        <label><input type="checkbox" data-set="procs"> Busiest apps</label>
+        <label><input type="checkbox" data-set="media"> Media keys (lets the phone press them)</label>
+      </div>
+      <h3>Alerts</h3>
+      <div class="setrow">
+        <label><input type="checkbox" data-set="sound"> Beep with the buzz</label>
+        <label><input type="checkbox" data-set="chime"> Chime when a Claude task finishes</label>
+      </div>
+      <div id="setMsg"></div>
+    </section>
+
+    <section class="tile wide" data-tile="gauges">
       <div class="gauges">
         <div class="gauge" id="gCpu"></div>
         <div class="gauge" id="gGpu"></div>
@@ -274,33 +310,39 @@
       </div>
     </section>
 
-    <section class="tile">
+    <section class="tile" data-tile="claude">
       <h2>Claude Code</h2>
       <div id="sessList"><div class="empty">No sessions yet. They show up when you send Claude a message.</div></div>
     </section>
 
-    <section class="tile">
+    <section class="tile" data-tile="focus">
       <h2>Focus timer</h2>
       <div class="focus-top">
         <span id="focusTime" class="num">25:00</span>
         <span id="focusLabel">Ready</span>
       </div>
       <div class="bar" id="focusBar"><i style="width:0%"></i></div>
-      <div class="chips" id="focusChips">
-        <button class="chip on" data-f="25,5">25 / 5</button>
-        <button class="chip" data-f="50,10">50 / 10</button>
-        <button class="chip" data-f="15,3">15 / 3</button>
+      <div class="pc-only" id="focusChips">
+        <div class="chips">
+          <button class="chip on" data-f="25,5">25 / 5</button>
+          <button class="chip" data-f="50,10">50 / 10</button>
+          <button class="chip" data-f="15,3">15 / 3</button>
+        </div>
+        <div class="focus-custom">
+          <input type="number" id="fMin" min="1" max="180" value="25" aria-label="Focus minutes"> min focus
+          <input type="number" id="bMin" min="1" max="60" value="5" aria-label="Break minutes"> min break
+        </div>
       </div>
-      <div class="fbtns" id="focusBtns"></div>
+      <div class="fbtns pc-only" id="focusBtns"></div>
       <div id="focusDone"></div>
     </section>
 
-    <section class="tile">
+    <section class="tile" data-tile="cores">
       <h2>CPU cores</h2>
       <div class="cores" id="cores"></div>
     </section>
 
-    <section class="tile">
+    <section class="tile" data-tile="network">
       <h2>Network</h2>
       <div class="rates">
         <div class="rate rx"><span>↓ Download</span><b class="num" id="rx">–</b></div>
@@ -309,24 +351,24 @@
       <canvas id="spark"></canvas>
     </section>
 
-    <section class="tile">
+    <section class="tile" data-tile="disks">
       <h2>Disks</h2>
       <div id="disks"></div>
     </section>
 
-    <section class="tile procs">
+    <section class="tile procs" data-tile="procs">
       <h2>Busiest apps</h2>
       <div id="procs"><div class="empty">Measuring…</div></div>
     </section>
 
-    <section class="tile">
+    <section class="tile" data-tile="reminders">
       <h2>Reminders</h2>
-      <form class="remform" id="remForm" autocomplete="off">
+      <form class="remform pc-only" id="remForm" autocomplete="off">
         <input type="text" id="remWhat" maxlength="120" placeholder="Remind me to…" enterkeyhint="done">
         <input type="time" id="remTime" aria-label="Time" style="grid-column: 1">
         <button class="small ok" type="submit">Add</button>
       </form>
-      <div class="remopts">
+      <div class="remopts pc-only">
         <label><input type="checkbox" id="remDaily"> Every day</label>
         <button class="small" data-in="5">+5m</button>
         <button class="small" data-in="15">+15m</button>
@@ -339,13 +381,13 @@
     <section class="tile wide">
       <h2>Media</h2>
       <div class="controls">
-        <button data-a="prev" aria-label="Previous">⏮</button>
-        <button data-a="playpause" class="primary" aria-label="Play or pause">⏯</button>
-        <button data-a="next" aria-label="Next">⏭</button>
-        <button data-a="lock" aria-label="Lock PC">🔒</button>
-        <button data-a="voldown" aria-label="Volume down">🔉</button>
-        <button data-a="mute" aria-label="Mute">🔇</button>
-        <button data-a="volup" aria-label="Volume up">🔊</button>
+        <button class="mediakey" data-a="prev" aria-label="Previous">⏮</button>
+        <button data-a="playpause" class="primary mediakey" aria-label="Play or pause">⏯</button>
+        <button class="mediakey" data-a="next" aria-label="Next">⏭</button>
+        <button class="mediakey" data-a="lock" aria-label="Lock PC">🔒</button>
+        <button class="mediakey" data-a="voldown" aria-label="Volume down">🔉</button>
+        <button class="mediakey" data-a="mute" aria-label="Mute">🔇</button>
+        <button class="mediakey" data-a="volup" aria-label="Volume up">🔊</button>
         <button id="wakeBtn" aria-label="Keep screen on">☀</button>
         <button id="testAlertBtn" aria-label="Test the Claude alert sound and buzz" style="grid-column: span 4; font-size: 15px; height: 44px">🔔 Test alert sound and buzz</button>
       </div>
@@ -473,6 +515,7 @@ function render(s) {
   renderRinging(s.ringing || []);
   if (s.now) skew = s.now - Date.now();
   renderSessions(s.sessions || []);
+  applyUi(s.ui);
   if (s.focus) renderFocus(s.focus);
   $('battery').textContent = s.battery ? `${s.battery.ac ? '⚡' : '🔋'} ${s.battery.pct}%` : '';
 }
@@ -523,7 +566,7 @@ function beep() {
 }
 function alertNow() {
   if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]);
-  return beep();
+  return ui.sound === false ? Promise.resolve(true) : beep(); // Settings on the PC can turn the beep off
 }
 function stopReminder() { clearInterval(reminder); reminder = null; }
 
@@ -589,7 +632,7 @@ function renderReminders(list) {
     <div class="rem">
       <span class="when num">${esc(fmtWhen(r.due))}</span>
       <span class="what">${esc(r.text)}${r.repeat === 'daily' ? '<small>Every day</small>' : ''}</span>
-      <button class="small bad" data-rem-del="${esc(r.id)}" aria-label="Delete reminder">✕</button>
+      <button class="small bad pc-only" data-rem-del="${esc(r.id)}" aria-label="Delete reminder">✕</button>
     </div>`).join('') : '<div class="empty">No reminders yet.</div>';
 }
 function setRemTime(d) {
@@ -668,8 +711,9 @@ function fmtDur(ms) {
   return h ? `${h}h ${m}m` : m ? `${m}m ${String(sec).padStart(2, '0')}s` : `${sec}s`;
 }
 function chime() {
+  if (ui.chime === false) return;
   if (navigator.vibrate) navigator.vibrate(200);
-  beep();
+  if (ui.sound !== false) beep();
 }
 const sessPrev = new Map(); // id -> status
 let sessFirst = true;
@@ -706,28 +750,39 @@ function renderSessions(list) {
 }
 
 // ---------- focus timer ----------
-// The PC runs the timer; this only shows it and sends button presses.
-let focusPick = [25, 5], focusKey = '', focusAlertId = '', focusRing = null;
+// The PC runs the timer and is where it is started and set. Phones show the countdown and the
+// ring card, which on a phone has just an OK button.
+let focusKey = '', focusAlertId = '', focusRing = null, focusAlertKind = '';
 const fmtMMSS = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const focusPick = () => [Number($('fMin').value) || 25, Number($('bMin').value) || 5];
+function markChip() {
+  const v = focusPick().join(',');
+  document.querySelectorAll('[data-f]').forEach((c) => c.classList.toggle('on', c.dataset.f === v));
+}
 function focusDo(action, extra) {
   return post('/api/focus', Object.assign({ action }, extra)).catch((e) => alert('That didn\'t work: ' + e.message));
 }
 function renderFocus(f) {
   const running = f.phase === 'focus' || f.phase === 'break';
   const paused = running && f.left != null;
-  const left = !running ? (f.phase === 'idle' ? focusPick[0] : f.focusMin) * 60000 : paused ? f.left : f.endsAt - pcNow();
+  const editing = isAdmin && !running && (document.activeElement === $('fMin') || document.activeElement === $('bMin'));
+  const left = !running ? (isAdmin ? focusPick()[0] : f.focusMin) * 60000 : paused ? f.left : f.endsAt - pcNow();
   $('focusTime').textContent = fmtMMSS(left);
-  $('focusLabel').textContent = paused ? 'Paused' : { focus: 'Focus', break: 'Break', ready: 'Break over: ready for the next round', idle: 'Pick a length and start' }[f.phase];
+  $('focusLabel').textContent = paused ? 'Paused' : {
+    focus: 'Focus', break: 'Break',
+    ready: isAdmin ? 'Break over: ready for the next round' : 'Break over',
+    idle: isAdmin ? 'Pick a length and start' : 'Not running',
+  }[f.phase];
   $('focusBar').firstElementChild.style.width = running && f.total ? (100 - left / f.total * 100).toFixed(1) + '%' : '0%';
   $('focusBar').firstElementChild.style.background = f.phase === 'break' ? 'var(--gpu)' : 'var(--ram)';
   $('focusDone').textContent = f.done && f.day === new Date(pcNow()).toDateString() ? `${f.done} round${f.done > 1 ? 's' : ''} done today` : '';
   $('focusChips').hidden = running;
 
   const key = f.phase + paused;
-  if (key !== focusKey) { // redraw buttons only when they change, so taps aren't lost
+  if (key !== focusKey && !editing) { // redraw only when it changes, so taps and typing aren't lost
     focusKey = key;
-    focusPick = [f.focusMin, f.breakMin]; // follow the length last started, from any screen
-    document.querySelectorAll('[data-f]').forEach((c) => c.classList.toggle('on', c.dataset.f === focusPick.join(',')));
+    $('fMin').value = f.focusMin; $('bMin').value = f.breakMin; // the length last started
+    markChip();
     $('focusBtns').innerHTML = !running
       ? '<button class="cta" data-fa="start">▶ Start focus</button>' + (f.phase === 'ready' ? '<button class="small" data-fa="stop">Done for now</button>' : '')
       : `<button class="small" data-fa="${paused ? 'resume' : 'pause'}">${paused ? '▶ Resume' : '⏸ Pause'}</button>
@@ -736,24 +791,27 @@ function renderFocus(f) {
   }
   renderFocusAlert(f);
 }
+['fMin', 'bMin'].forEach((id) => $(id).addEventListener('input', () => { markChip(); $('focusTime').textContent = fmtMMSS(focusPick()[0] * 60000); }));
 document.addEventListener('click', (e) => {
   const chip = e.target.closest('[data-f]');
   if (chip) {
-    focusPick = chip.dataset.f.split(',').map(Number);
-    document.querySelectorAll('[data-f]').forEach((c) => c.classList.toggle('on', c === chip));
-    $('focusTime').textContent = fmtMMSS(focusPick[0] * 60000);
+    [$('fMin').value, $('bMin').value] = chip.dataset.f.split(',');
+    markChip();
+    $('focusTime').textContent = fmtMMSS(focusPick()[0] * 60000);
     return;
   }
   const b = e.target.closest('[data-fa]');
   if (!b) return;
   if (b.dataset.fa === 'stop' && !confirm('Stop the focus timer?')) return;
-  focusDo(b.dataset.fa, b.dataset.fa === 'start' ? { focus: focusPick[0], brk: focusPick[1] } : {});
+  const [fm, bm] = focusPick();
+  focusDo(b.dataset.fa, b.dataset.fa === 'start' ? { focus: fm, brk: bm } : {});
 });
 
 function stopFocusRing() { clearInterval(focusRing); focusRing = null; }
 function renderFocusAlert(f) {
   const a = f.alert, box = $('focusAlert');
   if (!a) { box.hidden = true; stopFocusRing(); focusAlertId = ''; return; }
+  focusAlertKind = a.kind;
   if (a.kind === 'break') {
     $('focusAlertTitle').textContent = 'Time for a break';
     $('focusAlertText').textContent = `Round done. Break for ${f.breakMin} min.`;
@@ -761,8 +819,8 @@ function renderFocusAlert(f) {
     $('focusAlertAlt').textContent = 'Skip break';
   } else {
     $('focusAlertTitle').textContent = 'Break is over';
-    $('focusAlertText').textContent = `Ready for another ${f.focusMin} min?`;
-    $('focusAlertMain').textContent = 'Start focus';
+    $('focusAlertText').textContent = isAdmin ? `Ready for another ${f.focusMin} min?` : 'Start the next round on the PC.';
+    $('focusAlertMain').textContent = isAdmin ? 'Start focus' : 'OK';
     $('focusAlertAlt').textContent = 'Done for now';
   }
   $('focusAlertSub').textContent = f.done ? `${f.done} round${f.done > 1 ? 's' : ''} done today` : '';
@@ -776,14 +834,43 @@ function renderFocusAlert(f) {
   }
 }
 function focusAnswer(main) {
-  const kind = $('focusAlertTitle').textContent === 'Time for a break' ? 'break' : 'ready';
   stopFocusRing();
   $('focusAlert').hidden = true;
-  if (kind === 'break') focusDo(main ? 'ack' : 'skip', { id: focusAlertId });
+  if (!isAdmin || (focusAlertKind === 'break' && main)) focusDo('ack', { id: focusAlertId }); // a phone can only say OK
+  else if (focusAlertKind === 'break') focusDo('skip', {});
   else focusDo(main ? 'start' : 'stop', {});
 }
 $('focusAlertMain').addEventListener('click', () => focusAnswer(true));
 $('focusAlertAlt').addEventListener('click', () => focusAnswer(false));
+
+// ---------- settings (PC) and what phones show ----------
+let isAdmin = false, ui = { phone: {}, sound: true, chime: true }, uiKey = '';
+function applyUi(next) {
+  if (!next) return;
+  const key = JSON.stringify(next);
+  if (key === uiKey) return;
+  uiKey = key; ui = next;
+  if (isAdmin) { // the PC shows everything; the boxes say what phones show
+    document.querySelectorAll('[data-set]').forEach((cb) => {
+      const k = cb.dataset.set;
+      cb.checked = k in ui.phone ? ui.phone[k] : !!ui[k];
+    });
+    return;
+  }
+  document.querySelectorAll('[data-tile]').forEach((t) => { t.hidden = ui.phone[t.dataset.tile] === false; });
+  document.querySelectorAll('.mediakey').forEach((b) => { b.hidden = ui.phone.media === false; });
+}
+document.addEventListener('change', async (e) => {
+  const cb = e.target.closest('[data-set]');
+  if (!cb) return;
+  const k = cb.dataset.set;
+  const body = k in ui.phone ? { phone: { [k]: cb.checked } } : { [k]: cb.checked };
+  try {
+    applyUi((await post('/api/settings', body)).ui);
+    $('setMsg').textContent = 'Saved. Phones update right away.';
+    setTimeout(() => { $('setMsg').textContent = ''; }, 2500);
+  } catch (err) { $('setMsg').textContent = 'Could not save: ' + err.message; cb.checked = !cb.checked; }
+});
 
 // ---------- clock ----------
 function tick() {
@@ -954,8 +1041,11 @@ async function init() {
   if (isLocal) {
     // This PC, or a phone plugged in by USB (adb reverse makes it look local).
     try {
-      const info = await (await fetch('/api/info')).json();
+      const r = await fetch('/api/info');
+      if (!r.ok) throw new Error('view only'); // the USB phone's port says no
+      const info = await r.json();
       token = info.token;
+      isAdmin = true; // this PC (a USB phone comes in on its own view-only port and can't read this)
       if (info.host !== '127.0.0.1') {
         $('devHow').innerHTML = '<p>To add a phone on the same Wi-Fi, open this on the phone and tap <b>Ask to connect</b>:</p>'
           + info.urls.map((u) => `<code>${esc(u)}</code>`).join('')
@@ -968,6 +1058,7 @@ async function init() {
   } else if (!token) {
     return showNeedToken();
   }
+  document.body.classList.toggle('viewer', !isAdmin);
   $('app').hidden = false;
   connect();
 }

@@ -5,6 +5,8 @@ Shows your PC's stats on an old phone, with media buttons. The phone uses its no
 **Shows:** clock, CPU (total and per core), NVIDIA GPU (use, temperature, memory), RAM, network up/down speeds with a 1-minute graph, free disk space, the 5 busiest apps, and the laptop battery.
 **Buttons:** previous / play-pause / next, volume down / mute / up, lock PC, keep screen on.
 
+**The PC manages, the phone displays.** Open `http://localhost:8765/` on the PC to add reminders, run the focus timer and choose in **Settings** what the phone shows. The phone only shows things. On the phone you can hide an alert, and press the media keys if Settings allows it.
+
 There are two ways to connect. Pick one.
 
 ## Option 1: USB (safest)
@@ -25,6 +27,8 @@ Every time:
 3. When the window says "Phone connected by USB", open `http://127.0.0.1:8765/` in Chrome on the phone. Type the `http://` too. Wi-Fi does not matter in this mode.
 4. Keep this window open. Closing it disconnects the phone.
 
+The USB phone is forwarded to its own view-only port (8766) on the PC, so PhoneDeck can tell it apart from the PC itself. Both arrive as 127.0.0.1, but only the PC's port (8765) can change things.
+
 You can unplug and replug the phone without restarting; it reconnects within a few seconds. On USB, the ☀ button can keep the phone's screen on.
 
 ## Option 2: Wi-Fi, with approval
@@ -43,9 +47,9 @@ Shared networks such as school or office Wi-Fi often block devices from talking 
 
 - **USB mode:** only the plugged-in phone. Apps on that phone could also reach it.
 - **Wi-Fi mode:** only phones you've approved. Each has its own secret key, which is stored only as a hash in `config.json`. Requests waiting for approval expire after 3 minutes. Up to 5 can wait at once, one per device.
-- Approving and removing phones only works from the PC itself.
+- Approving and removing phones only works from the PC itself. The same goes for adding reminders, running the focus timer and changing Settings. The server enforces this, so a phone can't do it even by sending requests itself.
 - A device that sends 10 wrong keys is blocked for 10 minutes.
-- The buttons can only press media keys and lock the screen. Nothing can run programs or read your files.
+- The buttons can only press media keys and lock the screen. Phones get them only if **Media keys** is ticked in Settings. Nothing can run programs or read your files.
 - Wi-Fi mode uses plain http, so someone on the same network could watch the traffic. For anything sensitive, use USB.
 
 ## Claude Code alerts
@@ -69,13 +73,13 @@ When a task that ran for at least a minute finishes, the phone gives one short b
 
 ## Focus timer
 
-Pick **25 / 5**, **50 / 10** or **15 / 3** (focus / break minutes) and tap **Start focus**. When the focus time ends, a purple card rings and the break starts by itself. When the break ends, the card rings again until you tap **Start focus** or **Done for now**. The cards buzz and beep every 20 seconds for up to 10 minutes. The tile also has **Pause**, **Skip** and **Stop**, and counts the rounds done today. The PC runs the timer, so every screen shows the same countdown. A restart of PhoneDeck resets it.
+On the PC, pick **25 / 5**, **50 / 10** or **15 / 3**, or type your own focus and break minutes, then tap **Start focus**. PhoneDeck remembers the length. When the focus time ends, a purple card rings and the break starts by itself. When the break ends, the card rings again until you tap **Start focus** or **Done for now** on the PC. On the phone, the card has a single **OK**. The cards buzz and beep every 20 seconds for up to 10 minutes. The tile also has **Pause**, **Skip** and **Stop**, and counts the rounds done today. The PC runs the timer, so every screen shows the same countdown. A restart of PhoneDeck resets it.
 
 ## Reminders
 
-In the **Reminders** tile, write what to remember, pick a time (or tap +5m, +15m or +1h), and tap **Add**. A time that has already passed today means tomorrow. Tick **Every day** for a daily one. ✕ deletes it.
+On the PC, in the **Reminders** tile, write what to remember, pick a time (or tap +5m, +15m or +1h), and tap **Add**. A time that has already passed today means tomorrow. Tick **Every day** for a daily one. ✕ deletes it.
 
-When one is due, every open panel shows a full-screen blue **Reminder** card. The phone buzzes and beeps every 20 seconds for up to 15 minutes, until you tap **Hide** or **Snooze 10 min**. The PC keeps the list in `reminders.json`, so reminders ring even if the phone's browser was asleep when you set them. A reminder that came due while PhoneDeck was off rings once when it starts again. PhoneDeck has to be running for them to ring.
+When one is due, every open panel shows a full-screen blue **Reminder** card. The phone buzzes and beeps every 20 seconds for up to 15 minutes, until you tap **Hide**, or **Snooze 10 min** on the PC. The PC keeps the list in `reminders.json`, so reminders ring even if the phone's browser was asleep when you set them. A reminder that came due while PhoneDeck was off rings once when it starts again. PhoneDeck has to be running for them to ring.
 
 ## Settings (`config.json`, created on first run)
 
@@ -86,8 +90,9 @@ When one is due, every open panel shows a full-screen blue **Reminder** card. Th
 | `gpu` | `true` | Set to `false` to stop asking the NVIDIA card for stats, which lets it sleep and saves laptop battery |
 | `token` | random | The PC's own admin key. Never leaves this PC. |
 | `devices` | `[]` | Approved phones. Remove them in the Devices panel. |
+| `ui` | all on | What phones show, the alert sounds and the last focus length. Change it in the PC's **Settings** tile. |
 
-Restart PhoneDeck after editing.
+Restart PhoneDeck after editing the file by hand. The Settings tile applies right away.
 
 ## Start with Windows (optional)
 
